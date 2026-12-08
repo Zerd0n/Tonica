@@ -1,4 +1,36 @@
-# Tonica 1.2
+# Tonica 2.0
+
+Нативный менеджер iPod и аудиоконвертер для macOS 14+. Основная цель — iPod Video 5G и 5.5G с оригинальной прошивкой Apple. Tonica обновляет iTunesDB, ArtworkDB и Photo Database напрямую. Старый конвертер, пресеты и поиск обложек доступны в прежнем рабочем процессе.
+
+## Быстрый старт
+
+1. Установите приложение из DMG для своего Mac. В сборку включены FFmpeg, FFprobe, libgpod. Сборки из репозитория подписываются локальной подписью.
+2. Подключите iPod. Выберите его в боковой панели. Если том уже смонтирован и устройство не появилось, нажмите **Открыть том…**.
+3. Перед первой записью сохраните полную копию. Перетащите папку с FLAC на **Обзор** или **Музыка**. Предпросмотр покажет, где Tonica скопирует файлы, сменит контейнер или преобразует FLAC в ALAC.
+4. Нажмите **Перенести**. Дождитесь окончания операции, извлеките iPod и проверьте треки на устройстве. Статус **Supported** основан на тестах с синтетическими библиотеками.
+
+В двухрежимном iPod переключатель **Настройки → Целевая прошивка** выбирает Apple или Rockbox.
+
+## Build and test
+
+Install Xcode or macOS Command Line Tools with Swift 5.10 or later and Python 3. The build downloads checksum-pinned dependency archives on its first run.
+
+```bash
+./scripts/build.sh
+TONICA_IPOD_BIN_DIR="$PWD/.build/ipod-$(uname -m)/bin" \
+  TONICA_FFMPEG_BIN_DIR="$PWD/.build/ffmpeg-$(uname -m)/bin" swift test
+```
+
+The DMG and corresponding-source archives are written to `dist/`. On an Apple Silicon Mac with Rosetta, `arch -x86_64 /bin/zsh scripts/build.sh` selects the Intel build. Tests use synthetic USB/disk paths under macOS temporary storage. The native integration tests require the built helper specified above. To also run the end-to-end transfer on a disposable FAT32 filesystem, run `./scripts/test_disk_image.sh`. The script attaches its own temporary disk image and detaches it at the end.
+
+- [Device status and physical verification](DEVICE_COMPATIBILITY.md)
+- [Architecture and transaction model](ARCHITECTURE.md)
+- [Backup and recovery](docs/recovery.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Changelog](CHANGELOG.md)
+
+## Tonica 1.2 converter reference
+
 
 [English](#english) · [Русский](#русский) · [Device compatibility / Совместимость](docs/device-compatibility.md) · [Changelog](CHANGELOG.md)
 

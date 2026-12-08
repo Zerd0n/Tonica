@@ -27,15 +27,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct TonicaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @State private var model = AppModel()
+    @State private var devices = IPodManager()
     @AppStorage("language") private var language = AppLanguage.russian.rawValue
 
     var body: some Scene {
         WindowGroup("Tonica") {
-            ContentView()
+            TonicaWorkspace()
                 .id(language)
                 .environment(model)
+                .environment(devices)
                 .environment(\.locale, Locale(identifier: language))
-                .frame(minWidth: 1040, minHeight: 640)
+                .frame(minWidth: 1120, minHeight: 640)
                 .onAppear {
                     DispatchQueue.main.async { SystemMenuLocalization.update() }
                     AppDelegate.windowReady = true
@@ -64,8 +66,9 @@ struct TonicaApp: App {
                 }
             }
             CommandGroup(replacing: .newItem) {
-                Button(tr("Добавить файлы…", "Add Files…")) { model.openFilesPanel() }
+                Button(tr("Добавить в конвертер…", "Add to Converter…")) { model.openFilesPanel() }
                     .keyboardShortcut("o")
+                    .disabled(devices.busy)
             }
             CommandGroup(after: .pasteboard) {
                 Button(tr("Вставить обложку", "Paste Cover")) { model.pasteCover(for: model.selectedTracks) }

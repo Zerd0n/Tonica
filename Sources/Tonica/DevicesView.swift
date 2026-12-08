@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DevicesView: View {
+    var embedded = false
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var family: DeviceFamily?
@@ -37,22 +38,24 @@ struct DevicesView: View {
                 if model.device.isEnabled {
                     Button(tr("Обычная конвертация", "Standard Conversion")) {
                         model.device.isEnabled = false
-                        dismiss()
+                        if !embedded { dismiss() }
                     }
                 }
                 Spacer()
-                Button(tr("Закрыть", "Close")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+                if !embedded {
+                    Button(tr("Закрыть", "Close")) { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                }
                 Button(tr("Использовать пресет", "Use Preset")) {
                     model.device.isEnabled = true
-                    dismiss()
+                    if !embedded { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.device.preset?.firmware != firmware)
             }
             .padding(14)
         }
-        .frame(width: 825, height: 610)
+        .frame(width: embedded ? nil : 825, height: embedded ? nil : 610)
         .onAppear {
             if model.device.preset == nil, let initial = DeviceCatalog.byID["ipod-5"] {
                 model.device.select(initial)

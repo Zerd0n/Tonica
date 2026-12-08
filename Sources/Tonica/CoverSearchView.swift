@@ -4,6 +4,7 @@ struct CoverSearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let targets: [Track]
+    var onApply: ((URL) -> Void)? = nil
 
     @State private var query = ""
     @State private var size: CoverSize = .large
@@ -108,6 +109,10 @@ struct CoverSearchView: View {
         }
     }
 
+    private func applyCover(_ url: URL) {
+        if let onApply { onApply(url) } else { model.setCover(url, for: targets) }
+    }
+
     private func apply() {
         guard let r = selected, !applying else { return }
         applying = true
@@ -115,12 +120,12 @@ struct CoverSearchView: View {
         Task {
             do {
                 let url = try await CoverSearch.download(r.fullURL)
-                model.setCover(url, for: targets)
+                applyCover(url)
                 dismiss()
             } catch {
                 // большого размера может не быть, пробуем превью
                 if let fallback = try? await CoverSearch.download(r.thumbURL) {
-                    model.setCover(fallback, for: targets)
+                    applyCover(fallback)
                     dismiss()
                 } else {
                     self.error = tr("Не удалось скачать: \(error.localizedDescription)", "Download failed: \(error.localizedDescription)")

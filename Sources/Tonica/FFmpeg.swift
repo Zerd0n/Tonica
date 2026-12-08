@@ -132,9 +132,9 @@ enum FFmpeg {
 
     // MARK: Анализ файла
 
-    static func probe(_ track: Track) async throws {
+    static func probe(_ track: Track, control: ProcessControl? = nil) async throws {
         guard let probe = ffprobePath else { throw FFmpegError(message: tr("ffprobe не найден", "ffprobe was not found")) }
-        let r = try await run(probe, ["-v", "error", "-protocol_whitelist", "file,pipe", "-print_format", "json", "-show_format", "-show_streams", track.url.path], timeout: 45)
+        let r = try await run(probe, ["-v", "error", "-protocol_whitelist", "file,pipe", "-print_format", "json", "-show_format", "-show_streams", track.url.path], timeout: 45, control: control)
         guard r.status == 0,
               let json = try JSONSerialization.jsonObject(with: r.stdout) as? [String: Any] else {
             throw FFmpegError(message: tr("Не удалось прочитать файл: \(lastErrorLine(r.stderr))", "Could not read file: \(lastErrorLine(r.stderr))"))
@@ -168,7 +168,8 @@ enum FFmpeg {
         }
 
         var extracted: URL?
-        if let cover { extracted = try? await extractCover(from: track.url, streamIndex: cover.index, codec: cover.codec) }
+        if let cover { extracted = try? await extractCover(from: track.url, streamIndex: cover.index, codec: cover.codec, control: control) }
+        try control?.check()
         let coverURL = extracted
         let tags = tagDict
         let isLinearPCM = codec.hasPrefix("pcm_") && !["pcm_alaw", "pcm_mulaw"].contains(codec)
@@ -219,14 +220,14 @@ enum FFmpeg {
         }
     }
 
-    static func extractCover(from url: URL, streamIndex: Int, codec: String) async throws -> URL {
+    static func extractCover(from url: URL, streamIndex: Int, codec: String, control: ProcessControl? = nil) async throws -> URL {
         guard let ff = ffmpegPath else { throw FFmpegError(message: tr("ffmpeg не найден", "ffmpeg was not found")) }
         let ext = codec == "png" ? "png" : "jpg"
         let out = TempFiles.newURL(ext: ext)
         var args = ["-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-i", url.path, "-map", "0:\(streamIndex)", "-frames:v", "1"]
         if codec == "mjpeg" || codec == "png" { args += ["-c:v", "copy"] } else { args += ["-q:v", "2"] }
         args += ["-update", "1", out.path]
-        let r = try await run(ff, args, timeout: 45)
+        let r = try await run(ff, args, timeout: 45, control: control)
         guard r.status == 0, FileManager.default.fileExists(atPath: out.path) else {
             throw FFmpegError(message: lastErrorLine(r.stderr))
         }

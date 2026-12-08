@@ -5,21 +5,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 APP_NAME=Tonica
-VERSION=1.2
+VERSION=2.0
 ARCH=$(uname -m)
 FFMPEG_ROOT="$ROOT/.build/ffmpeg-$ARCH"
 FF_BIN_DIR=${TONICA_FFMPEG_BIN_DIR:-"$FFMPEG_ROOT/bin"}
 DIST=$ROOT/dist
-BUILD=$ROOT/.build/package
+BUILD=$ROOT/.build/package-$ARCH
 APP=$BUILD/$APP_NAME.app
 
 echo "==> Компиляция"
-swift build -c release "$@"
+swift build -c release --arch "$ARCH" "$@"
 BIN=$(swift build -c release --show-bin-path "$@")/$APP_NAME
 
-if [[ -z "${TONICA_FFMPEG_BIN_DIR:-}" ]]; then
+if [[ -z "${TONICA_FFMPEG_BIN_DIR:-}" || ! -x "$FFMPEG_ROOT/bin/pkgconf" ]]; then
   "$ROOT/scripts/build_ffmpeg.sh"
 fi
+"$ROOT/scripts/build_ipod.sh"
 
 rm -rf "$BUILD"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$DIST"
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
@@ -45,7 +46,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
@@ -82,73 +83,38 @@ if [[ ! -x "$FF_BIN_DIR/ffmpeg" || ! -x "$FF_BIN_DIR/ffprobe" ]]; then
   exit 1
 fi
 
-python3 - "$FF_DIR" "$ARCH" "$FF_BIN_DIR" <<'PYTHON'
-import os
-import re
-import shutil
-import subprocess
-import sys
-from pathlib import Path
+python3 scripts/bundle_native_tools.py "$FF_DIR" "$ARCH" "$FF_BIN_DIR" ffmpeg ffprobe
 
-dest, architecture, bin_dir = sys.argv[1:]
-dest, bin_dir = Path(dest), Path(bin_dir).resolve()
-lib_dir = dest / "lib"
-binaries = {name: (bin_dir / name).resolve() for name in ("ffmpeg", "ffprobe")}
+echo "==> Встраиваю libgpod"
+IPOD_DIR=$APP/Contents/Resources/ipod
+IPOD_WORK=$ROOT/.build/ipod-work-$ARCH
+mkdir -p "$IPOD_DIR/"{bin,lib,licenses}
+python3 scripts/bundle_native_tools.py "$IPOD_DIR" "$ARCH" "$ROOT/.build/ipod-$ARCH/bin" tonica-ipoddb
+cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+for license in \
+  libgpod-0.8.3/COPYING glib-2.84.4/COPYING gdk-pixbuf-2.42.12/COPYING \
+  libffi-3.4.8/LICENSE pcre2-10.45/LICENCE.md libplist-2.7.0/COPYING.LESSER
+do
+  cp "$IPOD_WORK/$license" "$IPOD_DIR/licenses/${license//\//-}"
+done
+PROXY_LICENSE=$(find "$IPOD_WORK/glib-2.84.4/subprojects/proxy-libintl" -maxdepth 1 -iname 'copying*' -print -quit)
+if [[ -n "$PROXY_LICENSE" ]]; then cp "$PROXY_LICENSE" "$IPOD_DIR/licenses/proxy-libintl-COPYING"; fi
 
-def run(*args):
-    return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT)
+mkdir -p "$BUILD/ipod-source/"{.build/ipod-sources,scripts,Native}
+while read -r hash file url; do
+  cp "$ROOT/.build/ipod-sources/$file" "$BUILD/ipod-source/.build/ipod-sources/"
+done < scripts/ipod-sources.lock
+cp scripts/{ipod-sources.lock,build_ipod.sh,build_ffmpeg.sh,bundle_native_tools.py} "$BUILD/ipod-source/scripts/"
+cp Native/*.m "$BUILD/ipod-source/Native/"
+cp THIRD_PARTY_NOTICES.md "$BUILD/ipod-source/"
+tar -cf "$BUILD/$APP_NAME-$VERSION-ipod-source.tar" -C "$BUILD/ipod-source" .
+find "$IPOD_DIR/lib" -type f -name "*.dylib" -exec codesign --force --sign - {} +
+for helper in "$IPOD_DIR"/bin/*; do codesign --force --sign - "$helper"; done
+fixture="$BUILD/tonica-stage-$(uuidgen)"
+mkdir "$fixture"
+"$IPOD_DIR/bin/tonica-ipoddb" fixture "$fixture" MA002
+"$IPOD_DIR/bin/tonica-ipoddb" read "$fixture" > "$BUILD/ipod-smoke.json"
 
-def dependencies(path):
-    return [line.strip().split(" (", 1)[0] for line in run("otool", "-L", str(path)).splitlines()
-            if " (compatibility version" in line]
-
-def external(path):
-    return path.startswith("/") and not path.startswith(("/usr/lib/", "/System/Library/"))
-
-def validate(path):
-    run("lipo", str(path), "-verify_arch", architecture)
-    commands = run("otool", "-arch", architecture, "-l", str(path))
-    minimum = re.search(r"^\s*minos (\d+)\.(\d+)", commands, re.M)
-    if not minimum:
-        minimum = re.search(r"LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\d+)\.(\d+)", commands)
-    if not minimum or tuple(map(int, minimum.groups())) > (14, 0):
-        raise SystemExit(f"{path} does not target macOS 14.0. Use scripts/build_ffmpeg.sh.")
-
-libs = {}
-todo = list(binaries.values())
-while todo:
-    path = todo.pop()
-    validate(path)
-    for dependency in dependencies(path):
-        if not external(dependency):
-            continue
-        name = os.path.basename(dependency)
-        original = Path(dependency).resolve(strict=True)
-        if name in libs and libs[name] != original:
-            raise SystemExit(f"Conflicting libraries named {name}")
-        if name not in libs:
-            libs[name] = original
-            todo.append(original)
-
-def relocate(source, target, is_binary):
-    shutil.copy2(source, target)
-    os.chmod(target, 0o755)
-    prefix = "@executable_path/../lib/" if is_binary else "@loader_path/"
-    command = ["install_name_tool"]
-    if not is_binary:
-        command += ["-id", prefix + target.name]
-    for dependency in dependencies(target):
-        if external(dependency):
-            command += ["-change", dependency, prefix + os.path.basename(dependency)]
-    if len(command) > 1:
-        subprocess.run([*command, str(target)], check=True)
-
-for name, original in libs.items():
-    relocate(original, lib_dir / name, False)
-for name, original in binaries.items():
-    relocate(original, dest / "bin" / name, True)
-print(f"   {len(libs)} linked libraries bundled")
-PYTHON
 
 if [[ -z "${TONICA_FFMPEG_BIN_DIR:-}" ]]; then
   NOTICE_DIR=$FF_DIR/licenses
@@ -160,7 +126,7 @@ if [[ -z "${TONICA_FFMPEG_BIN_DIR:-}" ]]; then
   cat > "$NOTICE_DIR/README.txt" <<'NOTICE'
 FFmpeg 9.0.2 (LGPL 2.1 or later), LAME 4.0 (LGPL) and Opus 1.6.1 (BSD).
 Corresponding source archives and the build script are in
-Tonica-1.2-ffmpeg-source.tar alongside the Tonica 1.2 distribution.
+Tonica-2.0-ffmpeg-source.tar alongside the Tonica 2.0 distribution.
 NOTICE
   mkdir -p "$BUILD/ffmpeg-source/"{.build/ffmpeg-sources,scripts}
   cp "$ROOT"/.build/ffmpeg-sources/{ffmpeg-9.0.2.tar.xz,lame-4.0.tar.gz,opus-1.6.1.tar.gz,pkgconf-2.5.1.tar.xz} \
@@ -185,7 +151,7 @@ echo "==> Создание DMG"
 STAGE=$BUILD/dmg; rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-DMG=$DIST/$APP_NAME-$VERSION.dmg
+DMG=$DIST/$APP_NAME-$VERSION-$ARCH.dmg
 STAGED_DMG=$BUILD/$APP_NAME-$VERSION.dmg
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ "$STAGED_DMG" >/dev/null
 hdiutil verify "$STAGED_DMG" >/dev/null
@@ -198,6 +164,8 @@ if [[ -f "$BUILD/$APP_NAME-$VERSION-ffmpeg-source.tar" ]]; then
   mv -f "$BUILD/$APP_NAME-$VERSION-ffmpeg-source.tar" "$DIST/"
 fi
 
-rm -rf "$DIST/$APP_NAME.app"; cp -R "$APP" "$DIST/"
+mv -f "$BUILD/$APP_NAME-$VERSION-ipod-source.tar" "$DIST/"
+
+rm -rf "$DIST/$APP_NAME-$ARCH.app"; cp -R "$APP" "$DIST/$APP_NAME-$ARCH.app"
 echo "==> Готово"
 ls -lh "$DMG"

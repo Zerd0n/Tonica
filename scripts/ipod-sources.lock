@@ -1,0 +1,9 @@
+8a9ea10943c36fc117e253f80c91e477b673525ae45762942858aef57631bb90 glib-2.84.4.tar.xz https://download.gnome.org/sources/glib/2.84/glib-2.84.4.tar.xz
+b9505b3445b9a7e48ced34760c3bcb73e966df3ac94c95a148cb669ab748e3c7 gdk-pixbuf-2.42.12.tar.xz https://download.gnome.org/sources/gdk-pixbuf/2.42/gdk-pixbuf-2.42.12.tar.xz
+4d40d63aa748a9c139cc41ab9bffe43edd113c5639d78bde81544ca955aea890 meson-1.7.2.tar.gz https://github.com/mesonbuild/meson/releases/download/1.7.2/meson-1.7.2.tar.gz
+821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a ninja-1.12.1.tar.gz https://codeload.github.com/ninja-build/ninja/tar.gz/refs/tags/v1.12.1
+21547f3516120c75597e5b30a992e27a592a31950b5140e7b8bfde3f192033c4 pcre2-10.45.tar.bz2 https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/pcre2-10.45.tar.bz2
+bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b libffi-3.4.8.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz
+638a7959d04e95f1e62abad02bd33702e4e8dfef98485ac7d9d50395c37e955d libgpod-0.8.3.tar.bz2 https://archive.ubuntu.com/ubuntu/pool/main/libg/libgpod/libgpod_0.8.3.orig.tar.bz2
+4ab5af85ec6124cb526a15c58bbc0877d241807e30855779808dbf9292d861aa proxy-libintl-33934de.tar.gz https://codeload.github.com/frida/proxy-libintl/tar.gz/33934de09af6a6627eb44e310a8079df009abdbb
+7ac42301e896b1ebe3c654634780c82baa7cb70df8554e683ff89f7c2643eb8b libplist-2.7.0.tar.bz2 https://github.com/libimobiledevice/libplist/releases/download/2.7.0/libplist-2.7.0.tar.bz2

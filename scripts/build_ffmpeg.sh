@@ -73,11 +73,11 @@ configure_and_build opus-1.6.1 opus-1.6.1.tar.gz install --disable-doc --disable
 
 configure_and_build ffmpeg-9.0.2 ffmpeg-9.0.2.tar.xz install-progs \
     --disable-autodetect --disable-network --disable-doc --disable-debug --disable-ffplay --disable-x86asm \
-    --disable-shared --enable-static --enable-libopus --enable-libmp3lame --enable-audiotoolbox --enable-zlib \
+    --disable-shared --enable-static --enable-libopus --enable-libmp3lame --enable-audiotoolbox --enable-zlib --enable-videotoolbox \
     --pkg-config="$PKG_CONFIG" --pkg-config-flags=--static --extra-cflags="-I$PREFIX/include -mmacosx-version-min=14.0" \
     --extra-ldflags="-L$PREFIX/lib -mmacosx-version-min=14.0 -Wl,-headerpad_max_install_names" \
     --disable-encoders \
-    --enable-encoder=aac,aac_at,alac,flac,libmp3lame,libopus,vorbis,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,mjpeg,png
+    --enable-encoder=aac,aac_at,alac,flac,libmp3lame,libopus,vorbis,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,mjpeg,png,mpeg4,srt
 
 "$PREFIX/bin/ffmpeg" -hide_banner -version >"$WORK/version.txt"
 "$PREFIX/bin/ffprobe" -hide_banner -version >/dev/null
