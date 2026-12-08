@@ -12,54 +12,80 @@ final class AppModel {
     var isConverting = false
     var ffmpegAvailable = FFmpeg.isAvailable
     var alertMessage: String?
-    private var stopRequested = false
-    private let stopFlag = StopFlag()
+    let device = DeviceSession()
+    var isImporting = false
+    var musicOptions = MusicImportOptions(
+        automatic: UserDefaults.standard.bool(forKey: "autoImportMusic"),
+        usePlaylist: UserDefaults.standard.bool(forKey: "musicUsePlaylist"),
+        playlistName: UserDefaults.standard.string(forKey: "musicPlaylistName") ?? "Tonica"
+    ) {
+        didSet {
+            UserDefaults.standard.set(musicOptions.automatic, forKey: "autoImportMusic")
+            UserDefaults.standard.set(musicOptions.usePlaylist, forKey: "musicUsePlaylist")
+            UserDefaults.standard.set(musicOptions.playlistName, forKey: "musicPlaylistName")
+        }
+    }
+    private var control: ProcessControl?
+    private var probing = Set<Track.ID>()
+    private var batch: [Track] = []
 
     var selectedTracks: [Track] { tracks.filter { selection.contains($0.id) } }
 
     var overallProgress: Double {
-        let active = tracks.filter { $0.status == .converting || $0.status == .done }
-        guard !active.isEmpty else { return 0 }
-        return active.reduce(0) { $0 + ($1.status == .done ? 1 : $1.progress) } / Double(active.count)
+        guard !batch.isEmpty else { return 0 }
+        return batch.reduce(0) { total, track in
+            if case .failed = track.status { return total + 1 }
+            return total + (track.status == .done ? 1 : track.progress)
+        } / Double(batch.count)
     }
 
     func recheckFFmpeg() {
         FFmpeg.relocate()
         ffmpegAvailable = FFmpeg.isAvailable
-        if ffmpegAvailable { tracks.filter { $0.status == .loading }.forEach(load) }
+        scheduleProbes()
     }
 
     // MARK: Добавление файлов
 
     func add(urls: [URL]) {
-        let existing = Set(tracks.map(\.url.standardizedFileURL))
-        var new: [Track] = []
-        for url in urls.flatMap(expand) where !existing.contains(url.standardizedFileURL) {
-            if new.contains(where: { $0.url == url }) { continue }
-            new.append(Track(url: url))
+        Task {
+            let expanded = await Task.detached(priority: .userInitiated) { urls.flatMap(Self.expand) }.value
+            var existing = Set(tracks.map { $0.url.standardizedFileURL })
+            tracks += expanded.compactMap { url in
+                existing.insert(url.standardizedFileURL).inserted ? Track(url: url) : nil
+            }
+            scheduleProbes()
         }
-        tracks += new
-        if ffmpegAvailable { new.forEach(load) }
     }
 
-    private func expand(_ url: URL) -> [URL] {
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return [] }
-        if !isDir.boolValue {
+    private nonisolated static func expand(_ url: URL) -> [URL] {
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return [] }
+        if !isDirectory.boolValue {
             return supportedAudioExtensions.contains(url.pathExtension.lowercased()) ? [url] : []
         }
-        let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
         var files: [URL] = []
-        while let f = e?.nextObject() as? URL {
-            if supportedAudioExtensions.contains(f.pathExtension.lowercased()) { files.append(f) }
+        while let file = enumerator?.nextObject() as? URL {
+            if supportedAudioExtensions.contains(file.pathExtension.lowercased()),
+               (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                files.append(file)
+            }
         }
         return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
-    private func load(_ track: Track) {
-        track.status = .loading
-        Task {
-            do { try await FFmpeg.probe(track) } catch { track.status = .failed(error.localizedDescription) }
+    private func scheduleProbes() {
+        guard ffmpegAvailable, probing.count < 4 else { return }
+        let ready = tracks.lazy.filter { $0.status == .loading && !self.probing.contains($0.id) }
+        for track in Array(ready.prefix(4 - probing.count)) {
+            probing.insert(track.id)
+            Task {
+                do { try await FFmpeg.probe(track) } catch { track.status = .failed(error.localizedDescription) }
+                probing.remove(track.id)
+                scheduleProbes()
+            }
         }
     }
 
@@ -157,25 +183,34 @@ final class AppModel {
     }
 
     func writeInPlace(_ targets: [Track]) {
-        guard !isConverting else { return }
+        guard !isConverting, !isImporting else { return }
         isConverting = true
+        let control = ProcessControl()
+        self.control = control
+        batch = targets.filter { $0.audioProbe != nil }
         Task {
             var errors: [String] = []
-            for t in targets where t.status != .loading {
+            for t in batch where !control.isCancelled {
                 t.status = .converting
                 t.progress = 0
                 do {
-                    try await FFmpeg.writeInPlace(t)
+                    try await FFmpeg.writeInPlace(t, control: control)
                     if let cover = t.effectiveCoverURL { t.embeddedCoverURL = cover } else { t.embeddedCoverURL = nil }
                     t.newCoverURL = nil
                     t.removeCover = false
                     t.outputURL = t.url
+                    t.isConvertedOutput = false
+                    try await FFmpeg.probe(t)
                     t.status = .done
+                } catch is CancellationError {
+                    t.status = .ready
                 } catch {
                     t.status = .failed(error.localizedDescription)
                     errors.append("\(t.fileName): \(error.localizedDescription)")
                 }
             }
+            batch = []
+            self.control = nil
             isConverting = false
             if !errors.isEmpty { alertMessage = errors.joined(separator: "\n") }
         }
@@ -183,84 +218,210 @@ final class AppModel {
 
     // MARK: Конвертация
 
+    var conversionQueue: [Track] {
+        (selection.isEmpty ? tracks : selectedTracks).filter { $0.audioProbe != nil && $0.status != .loading }
+    }
+
+    func conversionWarnings() -> [String] {
+        guard let preset = device.activePreset else { return [] }
+        var warnings: Set<ConversionNotice> = []
+        var invalid = 0
+        for track in conversionQueue {
+            do {
+                let plan = try device.plan(track, preset: preset, keepCover: settings.keepCover)
+                warnings.formUnion(plan.audio.notices)
+            } catch {
+                invalid += 1
+            }
+        }
+        var messages = ConversionNotice.allCases.filter { warnings.contains($0) }.map(\.text)
+        if invalid > 0 {
+            messages.append(tr("Треков с несовместимыми параметрами: \(invalid).", "Tracks with incompatible settings: \(invalid)."))
+        }
+        return messages
+    }
+
+    func storageEstimate(for preset: DevicePreset) -> StorageEstimate {
+        var albums = Set<URL>()
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        let items = tracks.map { track -> (AudioProbe?, DeviceConversionPlan?, Int64) in
+            let plan = try? device.plan(track, preset: preset, keepCover: settings.keepCover)
+            var coverBytes = plan?.estimatedArtworkBytes ?? 0
+            if plan?.sidecarArtwork != nil {
+                let album = RockboxExport.albumFolder(in: root, tags: track.tags)
+                if albums.insert(album).inserted { coverBytes += 75_000 }
+            }
+            return (track.audioProbe, plan?.audio, coverBytes)
+        }
+        return StorageEstimate(items: items, capacityGB: device.capacityGB)
+    }
+
     func convertAll() {
-        let queue = (selection.isEmpty ? tracks : selectedTracks).filter {
-            if case .loading = $0.status { return false }
-            if case .failed(let msg) = $0.status, msg.hasPrefix("В файле нет") || msg.hasPrefix("Не удалось прочитать") || msg.hasPrefix("The file has no audio stream") || msg.hasPrefix("Could not read file") { return false }
-            return true
-        }
-        guard !queue.isEmpty, !isConverting else { return }
-        if settings.location == .customFolder, settings.outputFolder == nil {
+        let queue = conversionQueue
+        guard !queue.isEmpty, !isConverting, !isImporting else { return }
+        let preset = device.activePreset
+        let rockbox = preset?.firmware == .rockbox
+        if (rockbox && settings.location != .customFolder) || (settings.location == .customFolder && settings.outputFolder == nil) {
             chooseOutputFolder()
-            guard settings.outputFolder != nil else { return }
+            guard settings.location == .customFolder, settings.outputFolder != nil else { return }
         }
-        isConverting = true
-        stopRequested = false
-        stopFlag.set(false)
-        let stopFlag = self.stopFlag
-        queue.forEach { $0.status = .converting; $0.progress = 0; $0.outputURL = nil }
+        if rockbox, let root = settings.outputFolder?.resolvingSymlinksInPath(),
+           root.pathComponents.contains(where: { ["ipod_control", ".rockbox"].contains($0.lowercased()) }) {
+            alertMessage = tr("Выберите отдельную папку для музыки Rockbox.", "Choose a separate folder for Rockbox music.")
+            return
+        }
 
         let s = settings
-        let limit = max(2, ProcessInfo.processInfo.activeProcessorCount / 2)
+        let control = ProcessControl()
+        self.control = control
+        let music = musicOptions
+        let protected = Set(tracks.map { OutputWriter.pathKey($0.url) })
         var reserved = Set<String>()
-        let jobs: [(Track, URL)] = queue.map { t in
-            let out = outputURL(for: t, settings: s, reserved: reserved)
-            reserved.insert(out.path)
-            return (t, out)
+        var errors: [String] = []
+        batch = queue
+        isConverting = true
+        let jobs = queue.compactMap { track -> ConversionJob? in
+            track.outputURL = nil
+            track.isConvertedOutput = false
+            track.progress = 0
+            do {
+                let plan = try preset.map { try device.plan(track, preset: $0, keepCover: s.keepCover) }
+                let tags = track.tags
+                let directory: URL
+                let base: String
+                let rockboxRoot = rockbox ? s.outputFolder?.resolvingSymlinksInPath() : nil
+                if let root = rockboxRoot {
+                    directory = RockboxExport.albumFolder(in: root, tags: tags)
+                    base = RockboxExport.trackName(tags)
+                } else {
+                    directory = (s.location == .customFolder ? s.outputFolder : nil) ?? track.url.deletingLastPathComponent()
+                    base = track.url.deletingPathExtension().lastPathComponent
+                }
+                let url = OutputWriter.destination(in: directory, base: base,
+                                                   ext: (plan?.audio.settings.format ?? s.format).fileExtension,
+                                                   overwrite: s.overwrite, protectedPaths: protected, reserved: &reserved)
+                track.status = .converting
+                return ConversionJob(track: track, output: url, tags: tags, duration: track.duration, plan: plan, rockboxRoot: rockboxRoot)
+            } catch {
+                track.status = .failed(error.localizedDescription)
+                errors.append("\(track.fileName) — \(error.localizedDescription)")
+                return nil
+            }
         }
 
         Task {
             await withTaskGroup(of: Void.self) { group in
                 var iterator = jobs.makeIterator()
                 func addNext() -> Bool {
-                    guard !stopFlag.value, let (track, out) = iterator.next() else { return false }
-                    group.addTask { await Self.runJob(track, out, s) }
+                    guard !control.isCancelled, let job = iterator.next() else { return false }
+                    group.addTask { await Self.runJob(job, settings: s, control: control) }
                     return true
                 }
+                let limit = min(4, max(2, ProcessInfo.processInfo.activeProcessorCount / 2))
                 for _ in 0..<limit { if !addNext() { break } }
                 while await group.next() != nil { _ = addNext() }
             }
-            for t in queue where t.status == .converting { t.status = .ready; t.progress = 0 }
-            isConverting = false
-            let done = queue.filter { $0.status == .done }.count
-            if done > 0, !stopRequested { NSSound(named: "Glass")?.play() }
-        }
-    }
-
-    private nonisolated static func runJob(_ track: Track, _ out: URL, _ s: ConversionSettings) async {
-        do {
-            try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try await FFmpeg.convert(track, settings: s, to: out) { p in
-                Task { @MainActor in track.progress = p }
+            for job in jobs {
+                if job.track.status == .converting { job.track.status = .ready }
+                if case .failed(let message) = job.track.status { errors.append("\(job.track.fileName) — \(message)") }
             }
-            await MainActor.run { track.status = .done; track.progress = 1; track.outputURL = out }
-        } catch {
-            await MainActor.run { track.status = .failed(error.localizedDescription) }
+            if !control.isCancelled, let size = preset?.artworkPixels, rockbox {
+                errors += await Self.writeRockboxCovers(jobs.filter { $0.track.status == .done }, size: size, control: control)
+            }
+            let urls = queue.compactMap(\.outputURL)
+            self.control = nil
+            batch = []
+            if !urls.isEmpty, !control.isCancelled {
+                NSSound(named: "Glass")?.play()
+                if music.automatic && !rockbox {
+                    isImporting = true
+                    let report = await MusicImporter.shared.run(urls, options: music)
+                    isImporting = false
+                    errors.append(report.summary)
+                }
+            }
+            isConverting = false
+            if !errors.isEmpty { alertMessage = Self.summarize(errors) }
         }
     }
 
-    func stop() {
-        stopRequested = true
-        stopFlag.set(true)
-        ProcessRegistry.shared.terminateAll()
-    }
-
-    private func outputURL(for t: Track, settings s: ConversionSettings, reserved: Set<String>) -> URL {
-        let dir = s.location == .customFolder ? (s.outputFolder ?? t.url.deletingLastPathComponent()) : t.url.deletingLastPathComponent()
-        let base = t.url.deletingPathExtension().lastPathComponent
-        let ext = s.format.fileExtension
-        var candidate = dir.appendingPathComponent(base).appendingPathExtension(ext)
+    private nonisolated static func runJob(_ job: ConversionJob, settings: ConversionSettings, control: ProcessControl) async {
         let fm = FileManager.default
-        func taken(_ u: URL) -> Bool {
-            u.standardizedFileURL == t.url.standardizedFileURL || reserved.contains(u.path)
-                || (!s.overwrite && fm.fileExists(atPath: u.path))
+        let folder = job.output.deletingLastPathComponent()
+        let staging = OutputWriter.temporaryURL(for: job.output)
+        defer { try? fm.removeItem(at: staging) }
+        let update: (Double) -> Void = { progress in
+            Task { @MainActor in
+                if job.track.status == .converting { job.track.progress = progress }
+            }
         }
-        var n = 2
-        while taken(candidate) {
-            candidate = dir.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext)
-            n += 1
+        do {
+            try control.check()
+            if let root = job.rockboxRoot {
+                try RockboxExport.prepareAlbum(folder, under: root)
+            } else {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            if let plan = job.plan {
+                try await DeviceOutput.convert(input: job.track.url, output: staging, plan: plan.audio,
+                                               tags: job.tags, duration: job.duration, artwork: plan.artwork,
+                                               optimizeTo: plan.optimizeTo, control: control, progress: update)
+            } else {
+                try await FFmpeg.convert(job.track, settings: settings, to: staging, control: control, progress: update)
+            }
+            try control.check()
+            try OutputWriter.publish(staging, to: job.output, overwrite: settings.overwrite)
+            await MainActor.run {
+                job.track.status = .done
+                job.track.progress = 1
+                job.track.outputURL = job.output
+                job.track.isConvertedOutput = true
+            }
+        } catch {
+            await MainActor.run {
+                job.track.status = control.isCancelled ? .ready : .failed(error.localizedDescription)
+            }
         }
-        return candidate
+    }
+
+    private nonisolated static func writeRockboxCovers(_ jobs: [ConversionJob], size: Int,
+                                                      control: ProcessControl) async -> [String] {
+        var seen = Set<String>()
+        var errors: [String] = []
+        for job in jobs {
+            guard !control.isCancelled else { break }
+            let directory = job.output.deletingLastPathComponent()
+            guard let source = job.plan?.sidecarArtwork, let root = job.rockboxRoot,
+                  seen.insert(OutputWriter.pathKey(directory.appendingPathComponent("cover.jpg"))).inserted else { continue }
+            do {
+                try RockboxExport.prepareAlbum(directory, under: root)
+                try RockboxExport.writeArtwork(source, in: directory, size: size)
+            } catch {
+                errors.append("\(directory.lastPathComponent) — \(error.localizedDescription)")
+            }
+        }
+        return errors
+    }
+
+    private static func summarize(_ errors: [String]) -> String {
+        let shown = errors.prefix(8)
+        let more = errors.count - shown.count
+        return (Array(shown) + (more > 0 ? [tr("Ещё сообщений: \(more).", "Additional messages: \(more).")] : []))
+            .joined(separator: "\n")
+    }
+
+    func stop() { control?.cancel() }
+
+    func importSelectedOutputs(_ targets: [Track]? = nil) {
+        let urls = (targets ?? selectedTracks).filter(\.isConvertedOutput).compactMap(\.outputURL)
+        guard !urls.isEmpty, !isImporting, !isConverting else { return }
+        isImporting = true
+        let options = musicOptions
+        Task {
+            let report = await MusicImporter.shared.run(urls, options: options)
+            isImporting = false
+            alertMessage = report.summary
+        }
     }
 
     func revealOutputs() {
@@ -269,9 +430,11 @@ final class AppModel {
     }
 }
 
-final class StopFlag: @unchecked Sendable {
-    private var flag = false
-    private let lock = NSLock()
-    var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
-    func set(_ v: Bool) { lock.lock(); flag = v; lock.unlock() }
+private struct ConversionJob {
+    let track: Track
+    let output: URL
+    let tags: TrackTags
+    let duration: Double
+    let plan: PlannedDeviceTrack?
+    let rockboxRoot: URL?
 }

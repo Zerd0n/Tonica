@@ -103,6 +103,8 @@ final class Track: Identifiable {
     let id = UUID()
     let url: URL
 
+    var audioProbe: AudioProbe?
+    var originalTags: TrackTags?
     var codec = ""
     var duration: Double = 0
     var sampleRate = 0
@@ -124,6 +126,7 @@ final class Track: Identifiable {
     var status: TrackStatus = .loading
     var progress: Double = 0
     var outputURL: URL?
+    var isConvertedOutput = false
 
     init(url: URL) {
         self.url = url
@@ -136,6 +139,8 @@ final class Track: Identifiable {
         if removeCover { return nil }
         return newCoverURL ?? embeddedCoverURL
     }
+
+    var tags: TrackTags { .init(title: title, artist: artist, album: album, extra: extraTags) }
 
     var hasPendingCoverChange: Bool { newCoverURL != nil || (removeCover && embeddedCoverURL != nil) }
 
@@ -161,5 +166,17 @@ final class Track: Identifiable {
         guard duration > 0 else { return "—" }
         let s = Int(duration.rounded())
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+struct TrackTags: Equatable {
+    let title: String
+    let artist: String
+    let album: String
+    let extra: [String: String]
+
+    var arguments: [String] {
+        let tags = extra.merging(["title": title, "artist": artist, "album": album]) { _, new in new }
+        return tags.keys.sorted().flatMap { ["-metadata", "\($0)=\(tags[$0] ?? "")"] }
     }
 }

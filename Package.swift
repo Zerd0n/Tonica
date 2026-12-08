@@ -8,6 +8,7 @@ let package = Package(
         .executableTarget(
             name: "Tonica",
             path: "Sources/Tonica"
-        )
+        ),
+        .testTarget(name: "TonicaTests", dependencies: ["Tonica"])
     ]
 )

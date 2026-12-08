@@ -1,65 +1,79 @@
-# Tonica
+# Tonica 1.2
 
-[English](#english) | [Русский](#русский)
+[English](#english) · [Русский](#русский) · [Device compatibility / Совместимость](docs/device-compatibility.md) · [Changelog](CHANGELOG.md)
 
 ## English
 
-Music converter for macOS. Converts tracks between formats, adds cover art and can find covers online.
+Tonica is a macOS music converter for batches of local files. It supports FLAC, ALAC, WAV, AIFF, MP3, AAC in M4A, Opus, and Ogg Vorbis in Standard Mode. You can edit tags, replace and save artwork, and find covers via Apple Music and Deezer. Switch the interface language in the Language menu.
 
-### Features
+### Convert for an iPod
 
-- Formats: FLAC, ALAC, WAV, AIFF, MP3, AAC (m4a), Opus, Ogg Vorbis
-- Bitrate, bit depth (16/24-bit) and sample rate settings
-- Batch conversion, drop in a whole folder
-- Cover art: from a file, the clipboard, drag and drop, or search (Apple Music and Deezer), up to 3000×3000
-- Tag editing (title, artist, album)
-- Write cover art and tags into the original file without re-encoding
-- Russian and English interface; choose a language in the Language menu
+1. Open Tonica and drop in tracks or a folder. Let Tonica finish reading the files.
+2. Open **Devices**, select **Apple firmware** or **Rockbox**, and find your model. If the preset offers a firmware switch, enable it only for the indicated version. The star saves a favorite.
+3. Choose a quality mode. Expand **Storage Calculator** to estimate space for the full list and choose a factory or custom capacity. Keep **Smart Conversion** enabled to copy compatible tracks or rewrite their container without re-encoding audio where possible. Review the warnings before converting.
+4. Click **Use Preset**, choose an output folder, and convert all tracks or the selection. **Standard Mode** restores the ordinary format controls. Conversion keeps the originals. The separate **Write Cover and Tags to File** command edits the source when you explicitly choose it.
 
-### Installation
+**Maximum Quality** prefers a lossless profile. **Lossless** recommends a 16-bit CD-rate recipe, such as ALAC/M4A at 44.1 kHz for iPod Video 5G. **Balanced** and **Storage Saver** prefer smaller AAC or MP3 files. **Custom** exposes only the preset's encoding options. Tonica may preserve a lower source rate, depth, or channel count. Smart also preserves lossy audio when a lossless mode is selected. With Smart off, Tonica honors the requested codec when possible and warns before re-encoding a lossy source.
 
-Download `Tonica-1.1.dmg` from [Releases](../../releases), open it and drag Tonica to Applications.
+Artwork can be kept, replaced, omitted, or resized to baseline JPEG with proportions preserved. The limits in the interface are suggested dimensions. ALAC and FLAC storage estimates use a compression heuristic. The calculator uses decimal GB, and the available capacity on a formatted device may be lower.
 
-The app isn't signed with an Apple developer certificate, so macOS may block it on first launch. In that case right-click Tonica → Open, or go to System Settings → Privacy & Security → Open Anyway.
+### Music and Rockbox
 
-### Building
+- Open **Import into Music** to import selected conversion results. Turn on automatic import to do this after future Standard or Apple preset conversions. Choose a playlist name to create or reuse an ordinary user playlist. Approve access in **System Settings → Privacy & Security → Automation** if macOS asks. Tonica checks the Music file location and remembers the file fingerprint and Music persistent ID for prior Tonica imports. A file imported by another app and copied into the Music library may be a separate entry. Music may copy files into its media folder depending on its settings.
+- Sync Apple firmware via Finder if macOS recognizes the connected iPod. Early FireWire models require compatible hardware and OS support. Tonica does not edit the Music or iPod database directly. [Apple sync instructions](https://support.apple.com/en-ie/108311)
+- Choose a regular music directory for Rockbox. Tonica writes `Artist/Album/Track` there and can save an optional `cover.jpg` per album. Existing album art files are kept. Rockbox must already be installed on the device. [Rockbox ports](https://github.com/Rockbox/www/blob/master/index.t)
 
-Requires macOS 14+, Xcode (or Command Line Tools) and ffmpeg:
+### Install, build, and test
+
+Download `Tonica-1.2.dmg` from [Tonica 1.2 on GitHub](../../releases/tag/v1.2), open it, and drag Tonica into Applications. The build has an ad-hoc signature. For a build from a trusted source that Gatekeeper blocks, use **System Settings → Privacy & Security → Open Anyway**.
+
+Building requires macOS 14+, the Xcode command-line tools, Python 3, and internet access on the first build. Build on the Mac architecture you intend to distribute. The default script downloads pinned FFmpeg dependencies, checks their SHA-256 digests, builds for macOS 14.0, and embeds FFmpeg, FFprobe, and their linked libraries.
 
 ```bash
-brew install ffmpeg
+xcode-select --install
 ./scripts/build.sh
+TONICA_FFMPEG_BIN_DIR="$PWD/dist/Tonica.app/Contents/Resources/ffmpeg/bin" swift test
+hdiutil verify dist/Tonica-1.2.dmg
 ```
 
-`Tonica.app` and the `.dmg` end up in `dist/`. ffmpeg and its libraries are copied into the app bundle, so other Macs don't need it installed.
+The app, disk image, and corresponding FFmpeg source archive appear under `dist/`. Keep the source archive available alongside the DMG when redistributing the default build. Codec builds are cached under `.build/`, and build logs are in `.build/ffmpeg-build-<architecture>/`. An explicit `TONICA_FFMPEG_BIN_DIR` can select other FFmpeg and FFprobe builds with a macOS 14.0 deployment target and matching architecture. The distributor is responsible for those binaries' license notices and source availability. For development, `swift test` also works with a compatible local FFmpeg providing `libmp3lame` and `libopus`.
+
+If Automation was declined, re-enable access in System Settings. If Music cannot import a track, try MP3, AAC or ALAC in M4A, WAV, or AIFF. If the output folder is unwritable, choose another location and retry. Tonica publishes completed outputs from temporary files and numbers collisions by default. You can delete generated outputs independently of the originals. To undo an import, remove the imported entries or playlist using Music.
 
 ## Русский
 
-Конвертер музыки для macOS. Перегоняет треки между форматами, умеет ставить обложки и сам ищет их в интернете.
+Tonica — пакетный конвертер локальной музыки для macOS. Обычный режим поддерживает FLAC, ALAC, WAV, AIFF, MP3, AAC в M4A, Opus и Ogg Vorbis. Можно править теги, заменять и сохранять обложки, а также искать их через Apple Music и Deezer. Язык интерфейса меняется в меню «Язык».
 
-### Возможности
+### Конвертация для iPod
 
-- Форматы: FLAC, ALAC, WAV, AIFF, MP3, AAC (m4a), Opus, Ogg Vorbis
-- Выбор битрейта, разрядности (16/24 бит) и частоты дискретизации
-- Пакетная конвертация, можно закинуть целую папку
-- Обложки: из файла, из буфера обмена, перетаскиванием или поиском (Apple Music и Deezer), до 3000×3000
-- Редактирование тегов (название, исполнитель, альбом)
-- Запись обложки и тегов в исходный файл без перекодирования
-- Русский и английский интерфейс; язык выбирается в меню «Язык»
+1. Откройте Tonica, добавьте треки или папку и дождитесь завершения анализа.
+2. Откройте **Устройства**, выберите **Прошивка Apple** или **Rockbox** и найдите модель. Включайте переключатель версии прошивки, только если она установлена на устройстве. Звезда сохраняет пресет в избранное.
+3. Выберите режим качества. В **Калькуляторе памяти** укажите заводской или свой объём, чтобы оценить размер всего списка треков. Оставьте **Умную конвертацию** включённой, чтобы по возможности копировать совместимые треки или переносить звук в другой контейнер. Перед запуском ознакомьтесь с предупреждениями.
+4. Нажмите **Использовать пресет**, выберите папку и конвертируйте выделенные треки или весь список. Кнопка **Обычный режим** возвращает прежние настройки. Конвертация сохраняет исходники. Отдельная команда **Записать обложку и теги в файл** меняет исходник по вашему запросу.
 
-### Установка
+**Максимальное качество** предпочитает формат без потерь. Режим **Без потерь** рекомендует параметры CD, например ALAC/M4A 16 бит, 44,1 кГц для iPod Video 5G. **Баланс** и **Экономия памяти** предпочитают AAC или MP3. В режиме **Вручную** доступны параметры выбранного профиля. Tonica сохраняет меньшую частоту, разрядность или число каналов исходника, если это возможно. При включённой умной конвертации lossy-трек остаётся lossy даже в режиме «Без потерь». При отключении умного режима Tonica использует заданный кодек, когда это возможно, и предупреждает перед перекодированием исходника с потерями.
 
-Скачать `Tonica-1.1.dmg` из [Releases](../../releases), открыть и перетащить Tonica в «Программы».
+Обложку можно сохранить, заменить, пропустить или уменьшить с преобразованием в JPEG и сохранением пропорций. Размеры в интерфейсе рекомендательные. Калькулятор приблизительно оценивает сжатие ALAC и FLAC. Объём считается в десятичных ГБ, а после форматирования доступное место может быть меньше.
 
-Приложение не подписано сертификатом Apple, поэтому при первом запуске macOS может его заблокировать. Тогда: правый клик по Tonica → «Открыть», либо Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть».
+### «Музыка» и Rockbox
 
-### Сборка
+- В меню **Импорт в «Музыку»** можно импортировать выбранные результаты и включить автоматический импорт после конвертации в обычном режиме или с пресетом Apple. Укажите название, чтобы создать или повторно использовать обычный плейлист. При запросе macOS разрешите доступ в разделе **Системные настройки → Конфиденциальность и безопасность → Автоматизация**. Tonica сверяет путь файла в «Музыке» и запоминает отпечаток файла и постоянный ID предыдущих импортов. Если другой импорт уже скопировал тот же файл в медиатеку, может появиться отдельная запись. Приложение «Музыка» может копировать файлы в папку медиатеки в зависимости от настроек.
+- Оригинальную прошивку синхронизируйте через Finder, если macOS распознаёт подключённый iPod. Для ранних моделей с FireWire нужны подходящие оборудование и ОС. Tonica не редактирует базы «Музыки» и iPod напрямую. [Инструкция Apple по синхронизации](https://support.apple.com/en-ie/108311)
+- Для Rockbox выберите обычную папку с музыкой. Tonica создаёт структуру `Исполнитель/Альбом/Трек` и по запросу сохраняет `cover.jpg` рядом с треками. Существующий файл обложки сохраняется. На плеере уже должна быть установлена прошивка Rockbox. [Список портов Rockbox](https://github.com/Rockbox/www/blob/master/index.t)
 
-Нужны macOS 14+, Xcode (или Command Line Tools) и ffmpeg:
+### Установка, сборка и тестирование
+
+Скачайте `Tonica-1.2.dmg` со [страницы Tonica 1.2 на GitHub](../../releases/tag/v1.2), откройте образ и перетащите Tonica в «Программы». Сборка подписана ad hoc. Если Gatekeeper блокирует сборку из доверенного источника, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**.
+
+Для сборки нужны macOS 14+, инструменты командной строки Xcode, Python 3 и доступ к сети при первом запуске. Собирайте на Mac с нужной архитектурой. Скрипт загружает зафиксированные версии исходников FFmpeg и зависимостей, проверяет SHA-256, собирает для macOS 14.0 и встраивает FFmpeg, FFprobe и связанные библиотеки.
 
 ```bash
-brew install ffmpeg
+xcode-select --install
 ./scripts/build.sh
+TONICA_FFMPEG_BIN_DIR="$PWD/dist/Tonica.app/Contents/Resources/ffmpeg/bin" swift test
+hdiutil verify dist/Tonica-1.2.dmg
 ```
 
-Готовые `Tonica.app` и `.dmg` появятся в `dist/`. ffmpeg вместе с библиотеками копируется внутрь приложения, так что на других маках его ставить не нужно.
+Приложение, образ и архив исходников FFmpeg появятся в `dist/`. При распространении сборки оставляйте архив исходников доступным рядом с DMG. Кэш сборки находится в `.build/`, журналы — в `.build/ffmpeg-build-<архитектура>/`. Переменная `TONICA_FFMPEG_BIN_DIR` позволяет указать другую сборку FFmpeg и FFprobe для macOS 14.0 с нужной архитектурой. Условия распространения и исходники этой сборки нужно предоставить самостоятельно. Для разработки `swift test` также работает с установленным совместимым FFmpeg с кодеками `libmp3lame` и `libopus`.
+
+Если доступ к автоматизации отклонён, включите его в настройках macOS. Для импорта в «Музыку» используйте MP3, AAC или ALAC в M4A, WAV или AIFF. При ошибке доступа на запись выберите другую папку. Tonica переносит на место только завершённый файл и по умолчанию нумерует совпадающие имена. Чтобы отменить конвертацию после завершения, удалите выходные файлы. Импортированные записи и плейлист можно удалить средствами «Музыки».

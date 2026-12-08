@@ -5,6 +5,8 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var dropTargeted = false
     @State private var coverSearchTargets: [Track]?
+    @State private var showDevices = false
+    @State private var showMusic = false
 
     var body: some View {
         @Bindable var model = model
@@ -15,9 +17,10 @@ struct ContentView: View {
                     .frame(minWidth: 560)
                 InspectorView(onSearchCover: { coverSearchTargets = $0 })
                     .frame(minWidth: 280, idealWidth: 320, maxWidth: 420)
+                    .disabled(model.isConverting)
             }
             Divider()
-            SettingsBar()
+            SettingsBar(onShowDevices: { showDevices = true })
         }
         .toolbar {
             ToolbarItemGroup {
@@ -32,10 +35,26 @@ struct ContentView: View {
                 Button { coverSearchTargets = model.selectedTracks } label: {
                     Label(tr("Найти обложку", "Find Cover"), systemImage: "photo.badge.magnifyingglass")
                 }
-                .disabled(model.selection.isEmpty)
+                .disabled(model.selection.isEmpty || model.isConverting)
                 .help(tr("Найти обложку в интернете для выбранных треков", "Find cover art online for selected tracks"))
             }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { showDevices = true } label: {
+                    Label(tr("Устройства", "Devices"), systemImage: "ipod")
+                }
+                .help(tr("Пресеты устройств и калькулятор памяти", "Device presets and storage calculator"))
+                .disabled(model.isConverting)
+
+                Button { showMusic.toggle() } label: {
+                    Label(tr("Импорт в «Музыку»", "Import into Music"), systemImage: "music.note.list")
+                }
+                .help(tr("Настроить импорт в «Музыку»", "Configure Music Import"))
+                .popover(isPresented: $showMusic, arrowEdge: .bottom) {
+                    MusicImportView()
+                }
+            }
         }
+        .sheet(isPresented: $showDevices) { DevicesView() }
         .sheet(item: Binding(
             get: { coverSearchTargets.map { CoverSearchTargets(tracks: $0) } },
             set: { coverSearchTargets = $0?.tracks }
@@ -86,6 +105,13 @@ struct ContentView: View {
                 Button(tr("Убрать обложку", "Remove Cover")) { model.removeCover(for: targets) }
                 Divider()
                 Button(tr("Записать обложку и теги в файл", "Write Cover and Tags to File")) { model.writeInPlace(targets) }
+                    .disabled(model.isConverting)
+                if targets.contains(where: \.isConvertedOutput) {
+                    Button(tr("Импортировать результат в «Музыку»", "Import Results into Music")) {
+                        model.importSelectedOutputs(targets)
+                    }
+                    .disabled(model.isConverting || model.isImporting)
+                }
                 Divider()
                 Button(tr("Показать в Finder", "Show in Finder")) {
                     NSWorkspace.shared.activateFileViewerSelecting(targets.map { $0.outputURL ?? $0.url })
