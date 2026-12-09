@@ -1,4 +1,11 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+  <img alt="Tonica" src="docs/brand/logo-primary.svg" width="320">
+</picture>
+
 # Tonica 1.2
+
+[Monochrome logo / Монохромный логотип](docs/brand/logo-mono-black.svg)
 
 [English](#english) · [Русский](#русский) · [Device compatibility / Совместимость](docs/device-compatibility.md) · [Changelog](CHANGELOG.md)
 
