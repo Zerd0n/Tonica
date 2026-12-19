@@ -31,6 +31,11 @@ final class AppModel {
 
     var selectedTracks: [Track] { tracks.filter { selection.contains($0.id) } }
 
+    var iPodTransferOutputs: [URL] {
+        let candidates = selection.isEmpty ? tracks : selectedTracks
+        return candidates.filter(\.isConvertedOutput).compactMap(\.outputURL).filter(DeviceFiles.isFile)
+    }
+
     var overallProgress: Double {
         guard !batch.isEmpty else { return 0 }
         return batch.reduce(0) { total, track in

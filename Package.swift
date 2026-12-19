@@ -7,7 +7,9 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Tonica",
-            path: "Sources/Tonica"
+            path: "Sources/Tonica",
+            exclude: ["Resources/Tonica-dark.icns"],
+            resources: [.copy("Resources/Brand")]
         ),
         .testTarget(name: "TonicaTests", dependencies: ["Tonica"])
     ]

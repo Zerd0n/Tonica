@@ -2,6 +2,8 @@
 
 ## 2.0
 
+- Verified AAC/M4A transfer from the converter on an iPod Video 5G with Apple iTunesDB `0x75`. All 27 new tracks played with artwork, and all 55 existing tracks were preserved.
+- Added light, dark and system appearance options.
 - Added the native iPod workspace with multi-device discovery, manual mount selection and an explicit Apple/Rockbox target.
 - Added staged iPod Video 5G/5.5G transfer and FLAC-to-ALAC conversion, library edits, playlist management, artwork, photo albums, video conversion, and original-format export.
 - Added per-device backups, a disk write journal, interruption recovery, cancellation and import previews.

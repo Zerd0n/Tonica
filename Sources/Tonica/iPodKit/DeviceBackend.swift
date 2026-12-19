@@ -20,6 +20,8 @@ struct AppleIPodBackend: DeviceBackend {
             ? MediaTransferService.videoExtensions : supportedAudioExtensions)
         let identity = try await IPodDatabaseService.identify(device.root)
         guard let preset = identity.videoPreset else { throw Self.unsupported }
+        let append75 = options.category == .music && AppleMusicDatabase75.canAppend(at: device.root, identity: identity)
+        if append75 && !sources.playlists.isEmpty { throw Self.unsupported }
         let library = try await read(device)
         let sandbox = try StageDirectory()
         let key = DeviceKey(device, .apple, identity)
@@ -28,11 +30,12 @@ struct AppleIPodBackend: DeviceBackend {
         let tx = key.map { DeviceTransaction(device: device, key: $0, store: store) }
         if !options.dryRun {
             guard let tx else { throw Self.unsupported }
-            try requireWrite(tx, identity)
+            try requireWrite(tx, identity, append75: append75)
         }
         let baseline = options.dryRun ? [:] : try copyServiceFiles(device, to: sandbox.root, control: control)
         let original = options.dryRun ? library : try await IPodDatabaseService.read(sandbox.root, control: control)
-        if !options.dryRun && !IPodDatabaseService.writeEligible(sandbox.root, identity: original.identity) {
+        if !options.dryRun && !(append75 ? AppleMusicDatabase75.canAppend(at: sandbox.root, identity: original.identity)
+                                  : IPodDatabaseService.writeEligible(sandbox.root, identity: original.identity)) {
             throw Self.unsupported
         }
 
@@ -56,9 +59,14 @@ struct AppleIPodBackend: DeviceBackend {
                 report.lines.append("\(file) → \(profile.description)")
             } else {
                 var notice = ""
+                var input = input
+                if append75 { input.cover = nil }
                 let (track, operation, estimate) = try await MediaCompatibilityService.audio(input, preset: preset, options: options,
                     work: sandbox.work, control: control, existing: original.tracks) { notice = $0 }
                 if let track {
+                    if append75 && (operation != .copy || track.source.pathExtension != "m4a" || track.format != OutputFormat.aac.title) {
+                        throw IPodError(tr("Для базы 0x75 выберите готовые файлы AAC (M4A).", "For a 0x75 database, select ready-to-copy AAC (M4A) files."))
+                    }
                     if options.skipDuplicates, prepared.contains(where: {
                         sameTags($0, track) && abs($0.milliseconds - track.milliseconds) < 1500
                     }) {
@@ -106,7 +114,36 @@ struct AppleIPodBackend: DeviceBackend {
             adds.append(item.manifest(destination: target))
             media.append((relative, target))
         }
-        let result = try await apply(["add": adds, "playlists": playlists], to: sandbox, control: control)
+        let manifest = ["add": adds, "playlists": playlists]
+        let result: DeviceLibrary
+        let changes: [(String, URL?)]
+        if append75 {
+            let database = try DeviceFiles.resolve(AppleMusicDatabase75.path, under: sandbox.root, mustExist: true)
+            let appleLayout = try AppleMusicDatabase75(Data(contentsOf: database))
+            let artworkPaths = Set(zip(media, prepared).compactMap { $1.cover == nil ? nil : "/" + $0.0 })
+            let artwork = artworkPaths.isEmpty ? nil : try AppleMusicArtwork75(stage: sandbox)
+            let spec = try sandbox.manifest(manifest)
+            _ = try await IPodDatabaseService.apply(spec, at: sandbox.root, control: control)
+            let generated = try await IPodDatabaseService.read(sandbox.root, control: control)
+            let paths = Set(media.map { "/" + $0.0 })
+            let donor = try Data(contentsOf: database)
+            let patched = try appleLayout.appending(from: donor, original: original, staged: generated, adding: paths)
+            try patched.write(to: database, options: .atomic)
+            var artworkChanges: [(String, URL?)] = []
+            if let artwork {
+                let targets = generated.tracks.filter { artworkPaths.contains($0.path) }
+                guard targets.count == artworkPaths.count else { throw IPodDatabaseService.invalid }
+                let ids = try AppleMusicDatabase75.artworkIDs(in: donor, for: targets)
+                artworkChanges = try artwork.finish(at: sandbox.root, adding: ids, control: control)
+            }
+            result = try await IPodDatabaseService.read(sandbox.root, control: control)
+            guard result.version == original.version, result.playlists == original.playlists,
+                  result.tracks.filter({ !paths.contains($0.path) }) == original.tracks else { throw IPodDatabaseService.invalid }
+            changes = sortChanges(artworkChanges + [(AppleMusicDatabase75.path, database)])
+        } else {
+            result = try await apply(manifest, to: sandbox, control: control)
+            changes = try changedServices(sandbox.root, baseline: baseline, control: control)
+        }
         let observed = Dictionary(grouping: result.tracks, by: { $0.path.lowercased() })
         guard result.tracks.count == original.tracks.count + media.count,
               zip(media, prepared).allSatisfy({ entry, track in
@@ -114,9 +151,60 @@ struct AppleIPodBackend: DeviceBackend {
                   return added.title == track.tags["title"] && added.category == track.category
                       && (track.cover == nil || added.hasArtwork)
               }), preserved(original.tracks, in: result, excluding: []) else { throw IPodDatabaseService.invalid }
-        let changes = try changedServices(sandbox.root, baseline: baseline, control: control)
         try commit(tx, changes: media + changes, baseline: baseline, control: control, progress: progress)
         return report
+    }
+
+    func addEmbeddedArtwork(to trackIDs: Set<String>, on device: MountedDevice, control: ProcessControl,
+                            progress: (TransferProgress) -> Void) async throws -> Int {
+        let current = try await read(device)
+        guard AppleMusicDatabase75.canAppend(at: device.root, identity: current.identity),
+              let key = DeviceKey(device, .apple, current.identity) else { throw Self.unsupported }
+        let tx = DeviceTransaction(device: device, key: key, store: store)
+        let lease = try DeviceLease(key, root: store)
+        defer { withExtendedLifetime(lease) {} }
+        try requireWrite(tx, current.identity, append75: true)
+        let stage = try StageDirectory()
+        let candidates = current.tracks.filter { trackIDs.contains($0.id) && $0.category == .music && !$0.hasArtwork }
+        var edits: [[String: String]] = []
+        for (index, item) in candidates.enumerated() {
+            try control.check()
+            progress(.init(phase: tr("Чтение обложек", "Reading artwork"), file: item.title, done: index, total: candidates.count))
+            let track = Track(url: try item.mediaURL(in: device, firmware: .apple))
+            try await FFmpeg.probe(track, control: control)
+            guard let cover = track.embeddedCoverURL else { continue }
+            defer { try? DeviceFiles.manager.removeItem(at: cover) }
+            let copy = stage.work.appendingPathComponent(UUID().uuidString).appendingPathExtension(cover.pathExtension)
+            try DeviceFiles.copy(cover, copy, control: control)
+            edits.append(["id": item.id, "cover": copy.path])
+        }
+        guard !edits.isEmpty else { return 0 }
+        progress(.init(phase: tr("Подготовка базы обложек", "Staging artwork database"), total: edits.count))
+        let baseline = try copyServiceFiles(device, to: stage.root, control: control)
+        let original = try await IPodDatabaseService.read(stage.root, control: control)
+        guard original.tracks == current.tracks, original.playlists == current.playlists else { throw DeviceTransaction.changed }
+        let database = try DeviceFiles.resolve(AppleMusicDatabase75.path, under: stage.root, mustExist: true)
+        let appleLayout = try AppleMusicDatabase75(Data(contentsOf: database))
+        let artwork = try AppleMusicArtwork75(stage: stage)
+        let spec = try stage.manifest(["edits": edits])
+        _ = try await IPodDatabaseService.apply(spec, at: stage.root, control: control)
+        let updated = Set(edits.compactMap { $0["id"] })
+        let patch = try appleLayout.addingArtwork(from: Data(contentsOf: database), to: updated)
+        try patch.database.write(to: database, options: .atomic)
+        let artChanges = try artwork.finish(at: stage.root, adding: patch.artworkIDs, control: control)
+        let checked = try await IPodDatabaseService.read(stage.root, control: control)
+        guard checked.version == original.version, checked.playlists == original.playlists,
+              checked.tracks.filter({ !updated.contains($0.id) }) == original.tracks.filter({ !updated.contains($0.id) }),
+              checked.tracks.filter({ updated.contains($0.id) && $0.hasArtwork }).count == updated.count else {
+            throw IPodDatabaseService.invalid
+        }
+        for id in updated {
+            let thumbnail: [String: String] = try await IPodDatabaseService.invoke("cover", stage.root, argument: id, control: control)
+            guard let image = thumbnail["image"], !image.isEmpty else { throw IPodDatabaseService.invalid }
+        }
+        try commit(tx, changes: sortChanges(artChanges + [(AppleMusicDatabase75.path, database)]),
+                   baseline: baseline, control: control, progress: progress)
+        return updated.count
     }
 
     func edit(_ device: MountedDevice, manifest input: [String: Any], removing selected: [DeviceTrack] = [],
@@ -177,7 +265,8 @@ struct AppleIPodBackend: DeviceBackend {
         let tx = DeviceTransaction(device: device, key: key, store: store)
         let lease = try DeviceLease(key, root: store)
         defer { withExtendedLifetime(lease) {} }
-        try requireWrite(tx, identity)
+        let append75 = AppleMusicDatabase75.canAppend(at: device.root, identity: identity)
+        try requireWrite(tx, identity, append75: append75)
         let snapshot = try StageDirectory()
         let current = try copyServiceFiles(device, to: snapshot.root, control: control)
         let backup = try BackupService.load(id, key: key, root: store)
@@ -200,7 +289,8 @@ struct AppleIPodBackend: DeviceBackend {
         }
         let restored = try await IPodDatabaseService.read(verify.root, control: control)
         guard restored.identity.model == identity.model,
-              IPodDatabaseService.writeEligible(verify.root, identity: restored.identity) else { throw Self.unsupported }
+              (append75 ? AppleMusicDatabase75.canAppend(at: verify.root, identity: restored.identity)
+                        : IPodDatabaseService.writeEligible(verify.root, identity: restored.identity)) else { throw Self.unsupported }
         let known = Set(backup.files.map { $0.path.lowercased() })
         if known.contains("photos/photo database") { _ = try await IPodPhotoService.library(verify.root) }
         guard restored.tracks.allSatisfy({ track in
@@ -237,9 +327,9 @@ struct AppleIPodBackend: DeviceBackend {
         return .init(stage: stage, lease: lease, tx: tx, library: library, baseline: baseline)
     }
 
-    private func requireWrite(_ tx: DeviceTransaction, _ identity: DatabaseIdentity) throws {
+    private func requireWrite(_ tx: DeviceTransaction, _ identity: DatabaseIdentity, append75: Bool = false) throws {
         try tx.requireNoJournal()
-        let eligible = IPodDatabaseService.writeEligible(tx.device.root, identity: identity)
+        let eligible = append75 || IPodDatabaseService.writeEligible(tx.device.root, identity: identity)
         guard DeviceCapabilities.resolve(tx.device, firmware: .apple, identity: identity, writableDatabase: eligible).writes
         else { throw Self.unsupported }
     }

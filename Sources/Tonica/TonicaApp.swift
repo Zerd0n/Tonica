@@ -29,10 +29,12 @@ struct TonicaApp: App {
     @State private var model = AppModel()
     @State private var devices = IPodManager()
     @AppStorage("language") private var language = AppLanguage.russian.rawValue
+    @AppStorage("appearance") private var appearance = TonicaAppearance.system
 
     var body: some Scene {
         WindowGroup("Tonica") {
             TonicaWorkspace()
+                .preferredColorScheme(appearance.colorScheme)
                 .id(language)
                 .environment(model)
                 .environment(devices)
@@ -58,6 +60,14 @@ struct TonicaApp: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
+            TonicaAboutCommand()
+            CommandGroup(after: .toolbar) {
+                Picker(tr("Оформление", "Appearance"), selection: $appearance) {
+                    Text(tr("Как в системе", "System")).tag(TonicaAppearance.system)
+                    Text(tr("Светлое", "Light")).tag(TonicaAppearance.light)
+                    Text(tr("Тёмное", "Dark")).tag(TonicaAppearance.dark)
+                }
+            }
             CommandMenu(tr("Язык", "Language")) {
                 Picker(tr("Язык", "Language"), selection: $language) {
                     ForEach(AppLanguage.allCases) { language in
@@ -76,6 +86,12 @@ struct TonicaApp: App {
                     .disabled(model.selection.isEmpty)
             }
         }
+        Window(tr("О программе Tonica", "About Tonica"), id: "about") {
+            TonicaAboutView()
+                .preferredColorScheme(appearance.colorScheme)
+        }
+        .windowResizability(.contentSize)
+        .commandsRemoved()
     }
 }
 

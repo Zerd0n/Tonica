@@ -3,6 +3,102 @@ import XCTest
 @testable import Tonica
 
 final class IPodKitTests: XCTestCase {
+    func testApple75ImportOnLibraryCopy() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let snapshot = env["TONICA_APPLE75_SNAPSHOT"], let audioPath = env["TONICA_APPLE75_AUDIO"] else {
+            throw XCTSkip("Set TONICA_APPLE75_SNAPSHOT and TONICA_APPLE75_AUDIO to check an Apple 0x75 library copy.")
+        }
+        let originalFolder = URL(fileURLWithPath: snapshot, isDirectory: true)
+        let audio = URL(fileURLWithPath: audioPath, isDirectory: true)
+        let stage = try StageDirectory()
+        let store = try StageDirectory()
+        let fs = FileManager.default
+        try fs.copyItem(at: originalFolder.appendingPathComponent("iPod_Control"),
+                        to: stage.root.appendingPathComponent("iPod_Control"))
+        let device = try volume(stage)
+        let backend = AppleIPodBackend(store: store.root)
+        let before = try await backend.read(device)
+        let originalMedia = try before.tracks.map { try $0.mediaURL(in: device, firmware: .apple) }
+        let originalHashes = try originalMedia.map { try DeviceFiles.digest($0) }
+        let paths = try BackupService.paths(device, firmware: .apple, full: false)
+        let hashes = try paths.map { try DeviceFiles.digest(stage.root.appendingPathComponent($0)) }
+        let inputs = [TransferInput(url: audio)]
+        let sourceFiles = try MediaTransferService.expand(inputs, extensions: ["m4a"]).tracks
+        let sourceHashes = try sourceFiles.map { try DeviceFiles.digest($0.url) }.sorted()
+        XCTAssertFalse(sourceHashes.isEmpty)
+        XCTAssertTrue(AppleMusicDatabase75.canAppend(at: stage.root, identity: before.identity))
+        let preview = try await backend.transfer(inputs, options: .init(dryRun: true), to: device, control: ProcessControl()) { _ in }
+        XCTAssertEqual(preview.copied, sourceHashes.count)
+        let report = try await backend.transfer(inputs, options: .init(dryRun: false, artwork: false), to: device, control: ProcessControl()) { _ in }
+        XCTAssertEqual(report.copied, sourceHashes.count)
+        XCTAssertEqual(report.converted, 0)
+        XCTAssertEqual(report.skipped, 0)
+        let after = try await backend.read(device)
+        XCTAssertEqual(after.version, 0x75)
+        XCTAssertEqual(after.tracks.prefix(before.tracks.count), before.tracks[...])
+        XCTAssertEqual(after.playlists, before.playlists)
+        let added = after.tracks.dropFirst(before.tracks.count)
+        XCTAssertEqual(try added.map { try DeviceFiles.digest($0.mediaURL(in: device, firmware: .apple)) }.sorted(), sourceHashes)
+        for (path, hash) in zip(paths, hashes) where path != AppleMusicDatabase75.path {
+            XCTAssertEqual(try DeviceFiles.digest(stage.root.appendingPathComponent(path)), hash, path)
+        }
+        XCTAssertEqual(try originalMedia.map { try DeviceFiles.digest($0) }, originalHashes)
+        let retry = try await backend.transfer(inputs, options: .init(dryRun: true), to: device, control: ProcessControl()) { _ in }
+        XCTAssertEqual(retry.skipped, sourceHashes.count)
+        let key = try XCTUnwrap(DeviceKey(device, .apple, before.identity))
+        let backup = try XCTUnwrap(BackupService.list(key, under: store.root).first)
+        var coversExpected = 0
+        for item in added {
+            let track = Track(url: try item.mediaURL(in: device, firmware: .apple))
+            try await FFmpeg.probe(track)
+            if let cover = track.embeddedCoverURL {
+                coversExpected += 1
+                try FileManager.default.removeItem(at: cover)
+            }
+        }
+        let repaired = try await backend.addEmbeddedArtwork(to: Set(added.map(\.id)), on: device, control: ProcessControl()) { _ in }
+        XCTAssertEqual(repaired, coversExpected)
+        let withArtwork = try await backend.read(device)
+        XCTAssertEqual(withArtwork.tracks.prefix(before.tracks.count), before.tracks[...])
+        XCTAssertEqual(withArtwork.tracks.filter(\.hasArtwork).count, before.tracks.filter(\.hasArtwork).count + coversExpected)
+        XCTAssertEqual(try added.map { try DeviceFiles.digest($0.mediaURL(in: device, firmware: .apple)) }.sorted(), sourceHashes)
+        try await backend.restore(backup.id, to: device, control: ProcessControl()) { _ in }
+        let restored = try await backend.read(device)
+        XCTAssertEqual(restored.tracks, before.tracks)
+        XCTAssertEqual(restored.playlists, before.playlists)
+        let withImport = try await backend.transfer(inputs, options: .init(dryRun: false), to: device, control: ProcessControl()) { _ in }
+        XCTAssertEqual(withImport.copied, sourceHashes.count)
+        let final = try await backend.read(device)
+        XCTAssertEqual(final.tracks.prefix(before.tracks.count), before.tracks[...])
+        XCTAssertEqual(final.tracks.filter(\.hasArtwork).count, before.tracks.filter(\.hasArtwork).count + coversExpected)
+    }
+
+    @MainActor
+    func testConverterTransferUsesPublishedOutputsAndRespectsSelection() throws {
+        let stage = try StageDirectory()
+        let model = AppModel()
+        let converted = Track(url: stage.work.appendingPathComponent("original.flac"))
+        let output = stage.work.appendingPathComponent("converted.m4a")
+        try Data([1]).write(to: converted.url)
+        try Data([2]).write(to: output)
+        converted.outputURL = output
+        converted.isConvertedOutput = true
+
+        let edited = Track(url: stage.work.appendingPathComponent("edited.m4a"))
+        try Data([3]).write(to: edited.url)
+        edited.outputURL = edited.url
+        let missing = Track(url: stage.work.appendingPathComponent("other.flac"))
+        missing.outputURL = stage.work.appendingPathComponent("missing.m4a")
+        missing.isConvertedOutput = true
+        model.tracks = [converted, edited, missing]
+
+        XCTAssertEqual(model.iPodTransferOutputs, [output])
+        model.selection = [converted.id, edited.id]
+        XCTAssertEqual(model.iPodTransferOutputs, [output])
+        model.selection = [edited.id, missing.id]
+        XCTAssertTrue(model.iPodTransferOutputs.isEmpty)
+    }
+
     private func volume(_ stage: StageDirectory, apple: Bool = true, rockbox: Bool = false, mounted: Bool = true) throws -> MountedDevice {
         let mount = try XCTUnwrap(MountIdentity(stage.root))
         return .init(root: stage.root, name: "Synthetic iPod", filesystem: "msdos", capacity: 64_000_000,

@@ -61,11 +61,15 @@ struct TonicaWorkspace: View {
         @Bindable var manager = devices
         NavigationSplitView {
             List(selection: $route) {
-                Section("Tonica") {
+                Section {
                     Label(tr("Конвертер", "Converter"), systemImage: "waveform").tag(Route.converter)
                     Label(tr("Очередь", "Queue"), systemImage: "list.bullet.rectangle").tag(Route.queue)
                     Label(tr("История", "History"), systemImage: "clock.arrow.circlepath").tag(Route.history)
                     Label(tr("Пресеты", "Presets"), systemImage: "slider.horizontal.3").tag(Route.presets)
+                } header: {
+                    TonicaLogo()
+                        .frame(width: 132, height: 36, alignment: .leading)
+                        .padding(.vertical, 6)
                 }
                 Section {
                     ForEach(devices.devices) { device in

@@ -15,7 +15,6 @@ struct IPodImportView: View {
     @Environment(\.dismiss) private var dismiss
     let draft: ImportDraft
     let preset: DevicePreset?
-    let writable: Bool
 
     @State private var category: MediaCategory = .music
     @State private var skipDuplicates = true
@@ -82,7 +81,7 @@ struct IPodImportView: View {
                 Text(tr("Предпросмотр анализирует файлы без записи на iPod.", "Preview analyzes the files without writing to the iPod."))
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             }
-            if !writable && !manager.canWrite && !manager.busy {
+            if !canWrite && !manager.busy {
                 Text(tr("Устройство доступно только для чтения.", "This device is read-only."))
                     .foregroundStyle(.secondary)
             }
@@ -95,7 +94,7 @@ struct IPodImportView: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!ready || !manager.canWrite || preview == nil || (preview?.copied ?? 0) + (preview?.converted ?? 0) == 0)
+                .disabled(!ready || !canWrite || preview == nil || (preview?.copied ?? 0) + (preview?.converted ?? 0) == 0)
             }
         }
         .padding(22)
@@ -118,6 +117,9 @@ struct IPodImportView: View {
     private var ready: Bool {
         !manager.busy && !converter.isConverting && (!draft.isPhoto || !album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+
+    private var appendOnly: Bool { !draft.isPhoto && draft.category == .music && manager.importsMusicToApple75 }
+    private var canWrite: Bool { manager.canWrite || (appendOnly && manager.canAppendApple75) }
 
     private func run(dryRun: Bool) {
         preview = nil

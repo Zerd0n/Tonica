@@ -23,6 +23,7 @@ final class IPodManager {
     var pending = false
     var loading = false
     var capabilities: DeviceCapabilities?
+    var importsMusicToApple75 = false
     var error: String?
     var jobTitle: String?
     var progress: TransferProgress?
@@ -45,8 +46,9 @@ final class IPodManager {
     @ObservationIgnored private let rockbox = RockboxBackend()
 
     var busy: Bool { jobTitle != nil }
-    var canRestore: Bool { capabilities?.writes == true && !busy && !pending && !loading }
-    var canWrite: Bool { canRestore && (firmware == .rockbox || (library?.version ?? 0) > 0) }
+    var canRestore: Bool { (capabilities?.writes == true || importsMusicToApple75) && !busy && !pending && !loading }
+    var canWrite: Bool { capabilities?.writes == true && canRestore && (firmware == .rockbox || (library?.version ?? 0) > 0) }
+    var canAppendApple75: Bool { importsMusicToApple75 && !busy && !pending && !loading }
     var key: DeviceKey? { current.flatMap { DeviceKey($0, firmware, library?.identity) } }
 
     func startDiscovery() {
@@ -105,6 +107,7 @@ final class IPodManager {
         audit = nil
         previewCover = nil
         capabilities = nil
+        importsMusicToApple75 = false
         loading = false
         guard let device else { return }
         let mode = mode ?? device.defaultFirmware
@@ -118,21 +121,25 @@ final class IPodManager {
                 let library = try await mode == .apple ? engine.read(device) : rockbox.read(device)
                 let eligible = mode == .apple && IPodDatabaseService.writeEligible(device.root, identity: library.identity)
                 let caps = DeviceCapabilities.resolve(device, firmware: mode, identity: library.identity, writableDatabase: eligible)
+                let apple75 = mode == .apple && !eligible &&
+                    AppleMusicDatabase75.canAppend(at: device.root, identity: library.identity) &&
+                    DeviceCapabilities.resolve(device, firmware: mode, identity: library.identity, writableDatabase: true).writes
                 let key = DeviceKey(device, mode, library.identity)
                 let available = key.map { BackupService.list($0, under: engine.store) } ?? []
                 let pending = key.map { FileManager.default.fileExists(atPath:
                     DeviceTransaction(device: device, key: $0, store: engine.store).pending.path) } == true
                 let photos = caps.photos ? try? await IPodPhotoService.library(device.root) : nil
-                return (library, caps, available, pending, photos)
+                return (library, caps, available, pending, photos, apple75)
             }
             do {
-                let (data, caps, available, hasPending, photos) = try await task.value
+                let (data, caps, available, hasPending, photos, apple75) = try await task.value
                 guard !Task.isCancelled, self.current?.id == device.id else { return }
                 self.library = data
                 self.capabilities = caps
                 self.backups = available
                 self.pending = hasPending
                 self.photos = photos
+                self.importsMusicToApple75 = apple75
             } catch {
                 // A failed library read must still expose recovery for the same
                 // device, including a transaction interrupted between renames.
@@ -177,6 +184,16 @@ final class IPodManager {
         run(tr("Изменения медиатеки", "Library Changes"), reload: true) { control, progress in
             try await backend.edit(device, manifest: manifest, removing: selected, expected: library, control: control, progress: progress)
             return (tr("База обновлена.", "Library updated."), nil)
+        }
+    }
+
+    func addEmbeddedArtwork(to tracks: [DeviceTrack]) {
+        guard canAppendApple75, let device = current else { return }
+        let ids = Set(tracks.map(\.id))
+        let engine = backend
+        run(tr("Добавление обложек", "Add Artwork"), reload: true) { control, progress in
+            let count = try await engine.addEmbeddedArtwork(to: ids, on: device, control: control, progress: progress)
+            return (tr("Добавлено обложек: \(count)", "Added artwork: \(count)"), nil)
         }
     }
 

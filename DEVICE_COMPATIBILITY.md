@@ -8,7 +8,7 @@
 | iPod 3G, 4G | Disk mode, early binary iTunesDB. 3G may require FireWire for power. | Monochrome. | Read Only. |
 | iPod photo / Color Display | Disk mode, binary iTunesDB and model-specific image databases. | ArtworkDB and Photo Database. | Read Only for music. |
 | iPod mini 1G, 2G | Disk mode, binary iTunesDB. | Monochrome. | Read Only. |
-| iPod Video 5G (2005) | Disk mode, little-endian binary iTunesDB. FAT32 or HFS+. | ArtworkDB, Photo Database, MPEG-4 Simple 320×240 preset. | Supported on synthetic libraries. Physical checklist pending. |
+| iPod Video 5G (2005) | Disk mode, little-endian binary iTunesDB. FAT32 or HFS+. | ArtworkDB, Photo Database, MPEG-4 Simple 320×240 preset. | **Verified** on one device for `0x75` AAC/M4A transfer, playback, and artwork. See [physical verification](#physical-verification). |
 | iPod Video 5.5G (Late 2006) | Disk mode, same database family as 5G. Model identified separately. | ArtworkDB, Photo Database, MPEG-4 Simple 640×480 preset. | Supported on synthetic libraries. Physical checklist pending. |
 | iPod classic 2007, 2008, 2009 | Disk mode, Hash58 verification. | ArtworkDB, Photo Database and video. | Read Only. |
 | iPod nano 1G, 2G | Disk mode, binary iTunesDB. | Color artwork and photos. | Read Only. |
@@ -25,8 +25,25 @@
 
 - The Apple model list distinguishes the 2005 and 2006 Video revisions. Tonica uses libgpod's model and serial mapping instead of guessing from capacity. [Apple identification](https://support.apple.com/en-us/103823)
 - The library's source contains separate artwork/photo profiles and model-dependent Hash58, Hash72 and HashAB logic. Tonica enables writing only for the two uncompressed Video generations with known header versions, no alternate DB and no unsupported checksum metadata. Recent libraries and nonstandard layouts can be read-only even on a known model. [libgpod source](https://github.com/gtkpod/libgpod) · [MacPorts assessment](https://ports.macports.org/port/libgpod/details/)
-- Tonica uses conservative MPEG-4 Simple/AAC-LC video profiles with square pixels and a padded frame. Resolution, frame rate, profile, software conversion and subtitle burn-in are tested. Original firmware playback still needs testing. [2005 technical specifications archive](https://everymac.com/systems/apple/ipod/specs/ipod_5thgen.html) · [Late 2006 manuals](https://support.apple.com/en-us/docs/ipod/131146)
+- The unsigned Apple `0x75` layout on iPod Video has an import path for ready-to-copy AAC in M4A. Tonica keeps existing track records and playlists, adds device thumbnails from embedded covers, and leaves any recognized legacy Shuffle `iTunesSD` intact. Use **Music → Add** or **Music → From Converter** to preview and transfer the files. **Add Artwork from Files** adds embedded covers to music entries that have no thumbnail, without copying the audio again.
+
+To test `0x75` import and restore locally, point `TONICA_APPLE75_SNAPSHOT` at a backup containing `iPod_Control` and its media, and `TONICA_APPLE75_AUDIO` at a folder of compatible files that are absent from that library. The test makes its own temporary copy.
+
+```bash
+TONICA_APPLE75_SNAPSHOT=/path/to/ipod-backup \
+TONICA_APPLE75_AUDIO=/path/to/aac-files \
+TONICA_IPOD_BIN_DIR="$PWD/.build/ipod-$(uname -m)/bin" \
+TONICA_FFMPEG_BIN_DIR="$PWD/.build/ffmpeg-$(uname -m)/bin" \
+swift test --filter testApple75ImportOnLibraryCopy
+```
+- Tonica uses conservative MPEG-4 Simple/AAC-LC video profiles with square pixels and a padded frame. Resolution, frame rate, profile, software conversion and subtitle burn-in are tested. Video playback on the original firmware still needs testing. [2005 technical specifications archive](https://everymac.com/systems/apple/ipod/specs/ipod_5thgen.html) · [Late 2006 manuals](https://support.apple.com/en-us/docs/ipod/131146)
 - Audio decoder limits for the converter are tracked separately in [Tonica 1.2 audio presets](docs/device-compatibility.md).
+
+## Physical verification
+
+**2026-12-11 — iPod Video 5G, Apple firmware 1.3, iTunesDB `0x75`.** Tonica copied 27 AAC/M4A tracks without re-encoding. The library grew from 55 to 82 tracks and kept its `0x75` format. A comparison with the backup confirmed that the 55 existing track records, their media files, and the playlist data were preserved.
+
+Tonica added device thumbnails for the 27 new tracks from their embedded covers. After safely ejecting the iPod, the owner confirmed that all 27 new tracks played and displayed their covers on the device.
 
 ## Physical checklist
 

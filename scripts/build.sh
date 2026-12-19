@@ -15,7 +15,7 @@ APP=$BUILD/$APP_NAME.app
 
 echo "==> Компиляция"
 swift build -c release --arch "$ARCH" "$@"
-BIN=$(swift build -c release --show-bin-path "$@")/$APP_NAME
+BIN=$(swift build -c release --arch "$ARCH" --show-bin-path "$@")/$APP_NAME
 
 if [[ -z "${TONICA_FFMPEG_BIN_DIR:-}" || ! -x "$FFMPEG_ROOT/bin/pkgconf" ]]; then
   "$ROOT/scripts/build_ffmpeg.sh"
@@ -24,15 +24,10 @@ fi
 
 rm -rf "$BUILD"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$DIST"
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
+cp -R "$ROOT/Sources/Tonica/Resources/Brand" "$APP/Contents/Resources/"
 
 echo "==> Иконка"
-ICONSET=$BUILD/AppIcon.iconset; mkdir -p "$ICONSET"
-swift scripts/make_icon.swift "$BUILD/icon.png"
-for sz in 16 32 128 256 512; do
-  sips -z $sz $sz "$BUILD/icon.png" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-  sips -z $((sz*2)) $((sz*2)) "$BUILD/icon.png" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/Sources/Tonica/Resources/Tonica-dark.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -159,7 +154,7 @@ mv -f "$STAGED_DMG" "$DMG"
 osascript -l JavaScript -e 'function run(args) {
   ObjC.import("AppKit")
   $.NSWorkspace.sharedWorkspace.setIconForFileOptions($.NSImage.alloc.initWithContentsOfFile(args[0]), args[1], 0)
-}' "$BUILD/icon.png" "$DMG" >/dev/null 2>&1 || true
+}' "$APP/Contents/Resources/AppIcon.icns" "$DMG" >/dev/null 2>&1 || true
 if [[ -f "$BUILD/$APP_NAME-$VERSION-ffmpeg-source.tar" ]]; then
   mv -f "$BUILD/$APP_NAME-$VERSION-ffmpeg-source.tar" "$DIST/"
 fi

@@ -1,6 +1,17 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+  <img alt="Tonica" src="docs/brand/logo-primary.svg" width="320">
+</picture>
+
 # Tonica 2.0
 
+[Монохромный логотип для печати](docs/brand/logo-mono-black.svg)
+
 Нативный менеджер iPod и аудиоконвертер для macOS 14+. Основная цель — iPod Video 5G и 5.5G с оригинальной прошивкой Apple. Tonica обновляет iTunesDB, ArtworkDB и Photo Database напрямую. Старый конвертер, пресеты и поиск обложек доступны в прежнем рабочем процессе.
+
+[Скачать Tonica 2.0 для Apple Silicon](https://github.com/Zerd0n/Tonica/releases/download/v2.0/Tonica-2.0-arm64.dmg) · [Для Intel](https://github.com/Zerd0n/Tonica/releases/download/v2.0/Tonica-2.0-x86_64.dmg)
+
+На iPod Video 5G с iTunesDB `0x75` проверили перенос 27 треков AAC/M4A без перекодирования. Все 55 старых треков остались на месте. На плеере проверили воспроизведение и обложки всех 27 новых песен. [Подробности проверки](DEVICE_COMPATIBILITY.md#physical-verification)
 
 ## Быстрый старт
 
@@ -29,7 +40,7 @@ The DMG and corresponding-source archives are written to `dist/`. On an Apple Si
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Changelog](CHANGELOG.md)
 
-## Tonica 1.2 converter reference
+## Audio converter / Аудиоконвертер
 
 
 [English](#english) · [Русский](#русский) · [Device compatibility / Совместимость](docs/device-compatibility.md) · [Changelog](CHANGELOG.md)
@@ -57,7 +68,7 @@ Artwork can be kept, replaced, omitted, or resized to baseline JPEG with proport
 
 ### Install, build, and test
 
-Download `Tonica-1.2.dmg` from [Tonica 1.2 on GitHub](../../releases/tag/v1.2), open it, and drag Tonica into Applications. The build has an ad-hoc signature. For a build from a trusted source that Gatekeeper blocks, use **System Settings → Privacy & Security → Open Anyway**.
+Download the DMG for your Mac from [Tonica 2.0 on GitHub](https://github.com/Zerd0n/Tonica/releases/tag/v2.0), open it, and drag Tonica into Applications. The build has an ad-hoc signature. For a build from a trusted source that Gatekeeper blocks, use **System Settings → Privacy & Security → Open Anyway**.
 
 Building requires macOS 14+, the Xcode command-line tools, Python 3, and internet access on the first build. Build on the Mac architecture you intend to distribute. The default script downloads pinned FFmpeg dependencies, checks their SHA-256 digests, builds for macOS 14.0, and embeds FFmpeg, FFprobe, and their linked libraries.
 
@@ -65,7 +76,7 @@ Building requires macOS 14+, the Xcode command-line tools, Python 3, and interne
 xcode-select --install
 ./scripts/build.sh
 TONICA_FFMPEG_BIN_DIR="$PWD/dist/Tonica.app/Contents/Resources/ffmpeg/bin" swift test
-hdiutil verify dist/Tonica-1.2.dmg
+hdiutil verify dist/Tonica-2.0-$(uname -m).dmg
 ```
 
 The app, disk image, and corresponding FFmpeg source archive appear under `dist/`. Keep the source archive available alongside the DMG when redistributing the default build. Codec builds are cached under `.build/`, and build logs are in `.build/ffmpeg-build-<architecture>/`. An explicit `TONICA_FFMPEG_BIN_DIR` can select other FFmpeg and FFprobe builds with a macOS 14.0 deployment target and matching architecture. The distributor is responsible for those binaries' license notices and source availability. For development, `swift test` also works with a compatible local FFmpeg providing `libmp3lame` and `libopus`.
@@ -95,7 +106,7 @@ Tonica — пакетный конвертер локальной музыки �
 
 ### Установка, сборка и тестирование
 
-Скачайте `Tonica-1.2.dmg` со [страницы Tonica 1.2 на GitHub](../../releases/tag/v1.2), откройте образ и перетащите Tonica в «Программы». Сборка подписана ad hoc. Если Gatekeeper блокирует сборку из доверенного источника, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**.
+Скачайте DMG для своего Mac со [страницы Tonica 2.0 на GitHub](https://github.com/Zerd0n/Tonica/releases/tag/v2.0), откройте образ и перетащите Tonica в «Программы». Сборка подписана ad hoc. Если Gatekeeper блокирует сборку из доверенного источника, выберите **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть**.
 
 Для сборки нужны macOS 14+, инструменты командной строки Xcode, Python 3 и доступ к сети при первом запуске. Собирайте на Mac с нужной архитектурой. Скрипт загружает зафиксированные версии исходников FFmpeg и зависимостей, проверяет SHA-256, собирает для macOS 14.0 и встраивает FFmpeg, FFprobe и связанные библиотеки.
 
@@ -103,7 +114,7 @@ Tonica — пакетный конвертер локальной музыки �
 xcode-select --install
 ./scripts/build.sh
 TONICA_FFMPEG_BIN_DIR="$PWD/dist/Tonica.app/Contents/Resources/ffmpeg/bin" swift test
-hdiutil verify dist/Tonica-1.2.dmg
+hdiutil verify dist/Tonica-2.0-$(uname -m).dmg
 ```
 
 Приложение, образ и архив исходников FFmpeg появятся в `dist/`. При распространении сборки оставляйте архив исходников доступным рядом с DMG. Кэш сборки находится в `.build/`, журналы — в `.build/ffmpeg-build-<архитектура>/`. Переменная `TONICA_FFMPEG_BIN_DIR` позволяет указать другую сборку FFmpeg и FFprobe для macOS 14.0 с нужной архитектурой. Условия распространения и исходники этой сборки нужно предоставить самостоятельно. Для разработки `swift test` также работает с установленным совместимым FFmpeg с кодеками `libmp3lame` и `libopus`.

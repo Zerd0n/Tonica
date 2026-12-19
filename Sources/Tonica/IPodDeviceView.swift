@@ -67,9 +67,18 @@ struct IPodDeviceView: View {
                 if importable {
                     Button { pickImports() } label: { Label(tr("Добавить…", "Add…"), systemImage: "plus") }
                         .keyboardShortcut("i", modifiers: [.command, .shift])
-                    if page.category == .music, !converter.tracks.isEmpty {
-                        Button { importQueue() } label: {
+                    if page.category == .music {
+                        Button { importConvertedOutputs() } label: {
                             Label(tr("Из конвертера", "From Converter"), systemImage: "arrow.down.to.line")
+                        }
+                        .disabled(converter.iPodTransferOutputs.isEmpty)
+                        .help(tr("Перенести готовые файлы конвертации", "Transfer completed conversion files"))
+                        if manager.importsMusicToApple75 {
+                            Button { manager.addEmbeddedArtwork(to: artworkTargets) } label: {
+                                Label(tr("Добавить обложки из файлов", "Add Artwork from Files"), systemImage: "photo.badge.plus")
+                            }
+                            .disabled(!manager.canAppendApple75 || artworkTargets.isEmpty)
+                            .help(tr("Добавить встроенные обложки к трекам без обложки", "Add embedded artwork to tracks missing artwork"))
                         }
                     }
                 }
@@ -108,7 +117,7 @@ struct IPodDeviceView: View {
             }
         }
         .sheet(item: $draft) { item in
-            IPodImportView(draft: item, preset: library?.identity.videoPreset, writable: writable)
+            IPodImportView(draft: item, preset: library?.identity.videoPreset)
         }
         .sheet(isPresented: $showUnregistered) {
             VStack(alignment: .leading, spacing: 12) {
@@ -492,7 +501,9 @@ struct IPodDeviceView: View {
                 if let model = library?.identity.model, !model.isEmpty {
                     LabeledContent(tr("Модель", "Model"), value: model)
                 }
-                LabeledContent(tr("Уровень поддержки", "Support Level"), value: manager.capabilities?.support.rawValue ?? DeviceSupport.readOnly.rawValue)
+                LabeledContent(tr("Уровень поддержки", "Support Level"),
+                               value: manager.importsMusicToApple75 ? tr("Импорт AAC (M4A)", "AAC (M4A) import")
+                                   : manager.capabilities?.support.rawValue ?? DeviceSupport.readOnly.rawValue)
                 LabeledContent(tr("Запись", "Write Access"), value: manager.capabilities?.writes == true
                     ? tr("Доступна", "Available") : tr("Только чтение", "Read Only"))
             }
@@ -524,12 +535,15 @@ struct IPodDeviceView: View {
         if panel.runModal() == .OK { draft = makeDraft(panel.urls.map { .init(url: $0) }) }
     }
 
-    private func importQueue() {
-        let source = converter.selectedTracks.isEmpty ? converter.tracks : converter.selectedTracks
-        draft = makeDraft(source.map {
-            .init(url: $0.url, tags: $0.audioProbe == nil ? nil : $0.tags,
-                  cover: $0.newCoverURL, removeCover: $0.removeCover)
-        })
+    private func importConvertedOutputs() {
+        let outputs = converter.iPodTransferOutputs
+        guard !outputs.isEmpty else { return }
+        draft = makeDraft(outputs.map { .init(url: $0) })
+    }
+
+    private var artworkTargets: [DeviceTrack] {
+        let targets = selection.isEmpty ? library?.tracks ?? [] : chosen
+        return targets.filter { $0.category == .music && !$0.hasArtwork }
     }
 
     private func pickCover(_ track: DeviceTrack) {
