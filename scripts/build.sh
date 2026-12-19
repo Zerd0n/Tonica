@@ -85,7 +85,7 @@ IPOD_DIR=$APP/Contents/Resources/ipod
 IPOD_WORK=$ROOT/.build/ipod-work-$ARCH
 mkdir -p "$IPOD_DIR/"{bin,lib,licenses}
 python3 scripts/bundle_native_tools.py "$IPOD_DIR" "$ARCH" "$ROOT/.build/ipod-$ARCH/bin" tonica-ipoddb
-cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+cp LICENSE BRAND.md THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 for license in \
   libgpod-0.8.3/COPYING glib-2.84.4/COPYING gdk-pixbuf-2.42.12/COPYING \
   libffi-3.4.8/LICENSE pcre2-10.45/LICENCE.md libplist-2.7.0/COPYING.LESSER
@@ -93,7 +93,8 @@ do
   cp "$IPOD_WORK/$license" "$IPOD_DIR/licenses/${license//\//-}"
 done
 PROXY_LICENSE=$(find "$IPOD_WORK/glib-2.84.4/subprojects/proxy-libintl" -maxdepth 1 -iname 'copying*' -print -quit)
-if [[ -n "$PROXY_LICENSE" ]]; then cp "$PROXY_LICENSE" "$IPOD_DIR/licenses/proxy-libintl-COPYING"; fi
+cp "$PROXY_LICENSE" "$IPOD_DIR/licenses/proxy-libintl-COPYING"
+cp "$IPOD_WORK/glib-2.84.4/COPYING" "$IPOD_DIR/licenses/libgpod-LGPL-2.1.txt"
 
 mkdir -p "$BUILD/ipod-source/"{.build/ipod-sources,scripts,Native}
 while read -r hash file url; do
@@ -101,7 +102,7 @@ while read -r hash file url; do
 done < scripts/ipod-sources.lock
 cp scripts/{ipod-sources.lock,build_ipod.sh,build_ffmpeg.sh,bundle_native_tools.py} "$BUILD/ipod-source/scripts/"
 cp Native/*.m "$BUILD/ipod-source/Native/"
-cp THIRD_PARTY_NOTICES.md "$BUILD/ipod-source/"
+cp LICENSE THIRD_PARTY_NOTICES.md "$BUILD/ipod-source/"
 tar -cf "$BUILD/$APP_NAME-$VERSION-ipod-source.tar" -C "$BUILD/ipod-source" .
 find "$IPOD_DIR/lib" -type f -name "*.dylib" -exec codesign --force --sign - {} +
 for helper in "$IPOD_DIR"/bin/*; do codesign --force --sign - "$helper"; done
@@ -126,6 +127,7 @@ NOTICE
   mkdir -p "$BUILD/ffmpeg-source/"{.build/ffmpeg-sources,scripts}
   cp "$ROOT"/.build/ffmpeg-sources/{ffmpeg-9.0.2.tar.xz,lame-4.0.tar.gz,opus-1.6.1.tar.gz,pkgconf-2.5.1.tar.xz} \
     "$BUILD/ffmpeg-source/.build/ffmpeg-sources/"
+  cp LICENSE THIRD_PARTY_NOTICES.md "$BUILD/ffmpeg-source/"
   cp "$ROOT/scripts/build_ffmpeg.sh" "$BUILD/ffmpeg-source/scripts/"
   tar -cf "$BUILD/$APP_NAME-$VERSION-ffmpeg-source.tar" -C "$BUILD/ffmpeg-source" .
 fi
@@ -145,6 +147,7 @@ codesign --verify --deep --strict "$APP"
 echo "==> Создание DMG"
 STAGE=$BUILD/dmg; rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
+cp LICENSE BRAND.md THIRD_PARTY_NOTICES.md "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 DMG=$DIST/$APP_NAME-$VERSION-$ARCH.dmg
 STAGED_DMG=$BUILD/$APP_NAME-$VERSION.dmg

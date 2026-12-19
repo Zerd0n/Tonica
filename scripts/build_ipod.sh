@@ -73,6 +73,9 @@ glib_build() {
 
 pixbuf_build() {
     sed -i '' "/^[[:space:]]*subdir('thumbnailer')/d" meson.build
+    sed -i '' '1i\
+# Modified by Tonica on 2026-12-08 to omit the thumbnailer.
+' meson.build
     meson_build "$@"
 }
 
@@ -87,7 +90,7 @@ s = p.read_text()
 a = s.index('INTLTOOL_REQUIRED_VERSION_AS_INT=')
 b = s.index('# Substitute ALL_LINGUAS', a)
 s = s[:a] + s[b:]
-p.write_text(s)
+p.write_text(s.replace("\n", "\n# Modified by Tonica on 2026-12-08 to skip unused tool checks.\n", 1))
 p = Path("src/itdb_itunesdb.c")
 s = p.read_text()
 old = "        ipod_write_artwork_db (itdb);"
@@ -99,12 +102,13 @@ s = s.replace(old, """        if (ipod_write_artwork_db (itdb) != 0) {
 a = s.index("\titdb_hash72_extract_hash_info (fimp->itdb->device,")
 b = s.index(";", a) + 1
 s = s[:a] + "\t/* Tonica keeps parsing read-only, including on Hash72 devices. */" + s[b:]
-p.write_text(s)
+p.write_text("/* Modified by Tonica on 2026-12-08 for artwork errors and read-only parsing. */\n" + s)
 p = Path("src/itdb_photoalbum.c")
 s = p.read_text()
 old = "g_return_val_if_fail (filename || image_data, NULL);"
 assert s.count(old) == 1
-p.write_text(s.replace(old, "g_return_val_if_fail (filename || image_data || pixbuf, NULL);"))
+p.write_text("/* Modified by Tonica on 2026-12-08 to accept a pixbuf. */\n" +
+             s.replace(old, "g_return_val_if_fail (filename || image_data || pixbuf, NULL);"))
 PY
     LIBPLIST_CFLAGS="$("$PKG_CONFIG" --cflags libplist-2.0)" \
         LIBGPOD_CFLAGS="$("$PKG_CONFIG" --cflags glib-2.0 gobject-2.0 gmodule-2.0 libplist-2.0)" \

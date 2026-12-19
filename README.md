@@ -9,6 +9,8 @@ Tonica is a native macOS app for transferring music to an iPod, managing playlis
 
 **Download for macOS 14 or later** · [Apple silicon](https://github.com/Zerd0n/Tonica/releases/download/v2.0/Tonica-2.0-arm64.dmg) · [Intel](https://github.com/Zerd0n/Tonica/releases/download/v2.0/Tonica-2.0-x86_64.dmg) · [Release notes and checksums](https://github.com/Zerd0n/Tonica/releases/tag/v2.0)
 
+Tonica includes [FFmpeg](https://ffmpeg.org/) under LGPL 2.1 or later. The [2.0 release](https://github.com/Zerd0n/Tonica/releases/tag/v2.0) includes the matching FFmpeg and iPod source archives and license notices.
+
 ## Check your iPod
 
 See the [device compatibility table](DEVICE_COMPATIBILITY.md) before transferring music. **Verified** means someone tested the listed features on a physical device. **Supported** means they passed automated tests with synthetic libraries.
@@ -77,3 +79,9 @@ The native integration tests use the helper built above and temporary device pat
 - [Changelog](CHANGELOG.md)
 - [Converter presets and device compatibility](docs/device-compatibility.md)
 - [Monochrome logo for print](docs/brand/logo-mono-black.svg)
+
+## License
+
+Tonica's original code and documentation are available under the [MIT License](LICENSE). See [Brand guidelines](BRAND.md) for the name, logo, and app icon.
+
+Bundled tools, libraries, and changes to upstream code retain their own licenses. The [third-party notices](THIRD_PARTY_NOTICES.md) list the components and explain how to rebuild them.
